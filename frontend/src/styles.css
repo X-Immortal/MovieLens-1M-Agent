@@ -55,7 +55,9 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .composer .ant-input { display: block; padding: 14px 16px 4px; border: 0; border-radius: 0; outline: 0; box-shadow: none; color: var(--ink); font-size: 16px; line-height: 1.6; resize: none; }
 .composer .ant-input::placeholder { color: #667989; }
 .composer-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 8px 8px 16px; }
-.composer-footer .ant-typography { color: var(--muted); font-size: 12px; }
+.composer-hint { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.composer-footer .ant-typography, .composer-count { color: var(--muted); font-size: 12px; }
+.composer-count { white-space: nowrap; }
 .composer-footer .ant-btn { min-height: 44px; padding: 10px 20px; border: 0; border-radius: 8px; background: var(--accent); font-size: 14px; font-weight: 600; }
 .composer-footer .ant-btn:hover { background: #153f59; }
 
