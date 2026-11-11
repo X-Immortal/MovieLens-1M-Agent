@@ -83,7 +83,7 @@ export default function App() {
       <div className="brand"><span className="brand-mark">M</span><span>MovieLens Agent</span></div>
       <Button block icon={<PlusOutlined />} onClick={newSession} className="new-session">新建对话</Button>
       <Typography.Text type="secondary" className="section-label">历史对话</Typography.Text>
-      <List className="session-list" size="small" dataSource={sessions} locale={{ emptyText: '新建对话后会保存在这里。' }} renderItem={(item) => <List.Item className={item.id === session?.id ? 'session-item active' : 'session-item'} actions={[<Tooltip title="删除对话" key="delete"><Button type="text" danger icon={<DeleteOutlined />} aria-label={`删除对话：${item.title || '新对话'}`} onClick={(event) => { event.stopPropagation(); deleteSession(item); }} /></Tooltip>]} onClick={() => openSession(item.id)}><List.Item.Meta title={item.title || '新对话'} /></List.Item>} />
+      <List className="session-list" size="small" dataSource={sessions} locale={{ emptyText: '新建对话后会保存在这里。' }} renderItem={(item) => { const label = item.title || '新对话'; return <List.Item className={item.id === session?.id ? 'session-item active' : 'session-item'} actions={[<Tooltip title="删除对话" key="delete"><Button type="text" danger icon={<DeleteOutlined />} aria-label={`删除对话：${label}`} onClick={(event) => { event.stopPropagation(); deleteSession(item); }} /></Tooltip>]} onClick={() => openSession(item.id)}><List.Item.Meta title={<span title={label}>{label}</span>} /></List.Item>; }} />
     </Sider>
     <Layout className="main-layout">
       <Header className="topbar">
@@ -101,6 +101,6 @@ export default function App() {
       </div></div>
     </Layout>
     <aside className="workspace-aside" aria-label="分析资料"><div className="workspace-header"><Typography.Title level={5}>分析资料</Typography.Title><Button type="text" onClick={() => setWorkspaceOpen(false)}>关闭</Button></div><WorkspacePanel data={bootstrap} onRefresh={refreshBootstrap} disabled={Boolean(job) || busy} /></aside>
-    <Drawer title="历史对话" placement="left" open={historyOpen} onClose={() => setHistoryOpen(false)} width={300}><List size="small" dataSource={sessions} locale={{ emptyText: '新建对话后会保存在这里。' }} renderItem={(item) => <List.Item actions={[<Button type="text" danger icon={<DeleteOutlined />} key="delete" onClick={(event) => { event.stopPropagation(); deleteSession(item); }} />]} onClick={() => openSession(item.id)}><List.Item.Meta title={item.title || '新对话'} description={`${item.message_count || 0} 条消息`} /></List.Item>} /></Drawer>
+    <Drawer title="历史对话" placement="left" open={historyOpen} onClose={() => setHistoryOpen(false)} width={300}><List size="small" dataSource={sessions} locale={{ emptyText: '新建对话后会保存在这里。' }} renderItem={(item) => { const label = item.title || '新对话'; return <List.Item actions={[<Button type="text" danger icon={<DeleteOutlined />} key="delete" onClick={(event) => { event.stopPropagation(); deleteSession(item); }} />]} onClick={() => openSession(item.id)}><List.Item.Meta title={<span title={label}>{label}</span>} /></List.Item>; }} /></Drawer>
   </Layout>;
 }
