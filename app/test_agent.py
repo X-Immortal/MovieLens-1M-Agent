@@ -236,7 +236,7 @@ class SessionTests(unittest.TestCase):
             web_server.JOBS["job"] = {"state": "running"}
             client = ScriptedClient(saying("请提供电影编号。"))
             with patch.object(web_server, "MovieLensAgent", return_value=MovieLensAgent(client)):
-                web_server.do_agent("job", session_id, "用户一会喜欢吗", [])
+                web_server.do_agent("job", session_id, "用户一会喜欢吗", [], web_server.STORE.selection())
             session = web_server.get_session(session_id)
             restored = conversation_history(session)
             self.assertEqual(restored[0]["content"], "用户一会喜欢吗")

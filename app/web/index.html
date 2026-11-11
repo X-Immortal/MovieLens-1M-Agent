@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MovieLens Agent</title>
-  <link rel="stylesheet" href="/styles.css?v=5">
-  <script src="/app.js?v=5" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=6">
+  <script src="/app.js?v=6" type="module"></script>
 </head>
 <body>
   <div class="app-shell" id="app-shell">
@@ -35,19 +35,27 @@
     <aside class="inspector" id="inspector" aria-label="分析资料" hidden>
       <div class="inspector-header"><h2>分析资料</h2><button id="close-inspector" class="text-button" type="button">关闭</button></div>
       <section class="inspector-section">
+        <h3>版本选择</h3>
+        <label class="version-label" for="clean-version">清洗数据</label>
+        <select id="clean-version" class="version-select" aria-describedby="clean-help" disabled><option>正在加载…</option></select>
+        <p id="clean-help" class="version-help"></p>
+        <label class="version-label" for="experiment-version">分析实验</label>
+        <select id="experiment-version" class="version-select" aria-describedby="experiment-source" disabled><option>正在加载…</option></select>
+        <p id="experiment-source" class="version-help"></p>
+        <div id="version-status" class="side-message" role="status"></div>
+        <details class="details"><summary>版本详情与时间切分</summary><dl id="data-status" class="data-version"></dl></details>
+      </section>
+      <section class="inspector-section">
+        <h3>训练新实验</h3>
+        <p class="side-copy">使用上方所选清洗数据训练六种算法，保留已有实验。</p>
+        <button id="train" class="secondary-button" type="button" disabled>开始训练</button>
+        <div id="train-status" class="side-message" role="status"></div>
+      </section>
+      <section class="inspector-section">
         <h3>报告下载</h3>
         <div id="report-list" class="artifact-list"></div>
         <details class="details"><summary>数据文件</summary><div id="artifact-list" class="artifact-list"></div></details>
       </section>
-      <details class="inspector-section panel-details">
-        <summary>数据与模型</summary><div id="data-status" class="data-status"></div>
-      </details>
-      <details class="inspector-section panel-details">
-        <summary>实验管理</summary>
-        <p class="side-copy">清洗数据变更后，可重新训练六种分析模型。</p>
-        <button id="train" class="secondary-button" type="button">训练新实验</button>
-        <div id="train-status" class="side-message" role="status"></div>
-      </details>
     </aside>
   </div>
   <div id="toast" class="toast" role="alert" hidden></div>

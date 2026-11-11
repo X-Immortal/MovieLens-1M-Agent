@@ -28,37 +28,19 @@ from sklearn.metrics import (
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeClassifier
+from versions import RUNTIME, STORE
 
-RUNTIME = Path(os.environ.get("RUNTIME_DIR", "/runtime"))
 NUMERIC = ["release_year", "user_count", "user_mean", "movie_count", "movie_mean"]
 CATEGORICAL = ["gender", "age", "occupation"]
 SEED = 20261020
 
 
+def source_report(task_id: str | None = None) -> dict:
+    return STORE.clean(task_id)
+
+
 def artifact_path(value: str) -> Path:
-    """Map the container paths in an iteration-one report to this runtime mount."""
-    path = Path(value)
-    if path.exists():
-        return path
-    if value.startswith("/runtime/"):
-        return RUNTIME / value.removeprefix("/runtime/")
-    return path
-
-
-def source_report() -> dict:
-    path = RUNTIME / "latest_report.json"
-    if not path.exists():
-        raise FileNotFoundError("缺少迭代一报告 runtime/latest_report.json；请先运行 Hadoop 清洗。")
-    report = json.loads(path.read_text(encoding="utf-8"))
-    if report.get("status") != "completed":
-        raise ValueError("最新 Hadoop 报告未完成；请选择已完成的清洗报告。")
-    for table in ("ratings", "users", "movies"):
-        if not artifact_path(report["cleaning"][table]["clean_file"]).is_file():
-            raise FileNotFoundError(f"缺少清洗后的 {table}.dat")
-    boundaries = report.get("boundaries", {})
-    if not boundaries.get("T1_epoch") or not boundaries.get("T2_epoch"):
-        raise ValueError("迭代一报告没有登记 T1/T2。")
-    return report
+    return STORE.artifact_path(value)
 
 
 def read_clean(report: dict) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
@@ -150,10 +132,10 @@ def train_classifiers(train: pd.DataFrame, valid: pd.DataFrame, test: pd.DataFra
                                    strict_prior(train, "MovieID", "movie"), prior=True)
     user_at_t1 = snapshot(train, "UserID", "user")
     movie_at_t1 = snapshot(train, "MovieID", "movie")
-    user_at_t1.to_csv(output / "user_snapshot_t1.csv", index=False)
-    movie_at_t1.to_csv(output / "movie_snapshot_t1.csv", index=False)
+    user_at_t1.to_csv(output / "tables/user_snapshot_t1.csv", index=False)
+    movie_at_t1.to_csv(output / "tables/movie_snapshot_t1.csv", index=False)
     pair_at_t1 = train.groupby(["UserID", "MovieID"]).Rating.agg(["size", "sum"]).reset_index()
-    pair_at_t1.rename(columns={"size": "pair_count", "sum": "pair_sum"}).to_csv(output / "pair_snapshot_t1.csv", index=False)
+    pair_at_t1.rename(columns={"size": "pair_count", "sum": "pair_sum"}).to_csv(output / "tables/pair_snapshot_t1.csv", index=False)
     valid_features = feature_frame(valid, users, movies, user_at_t1, movie_at_t1, prior=False)
     test_features = feature_frame(test, users, movies, user_at_t1, movie_at_t1, prior=False)
     labels = [(part.Rating.to_numpy() >= 4).astype(np.int8) for part in (train, valid, test)]
@@ -189,11 +171,11 @@ def train_classifiers(train: pd.DataFrame, valid: pd.DataFrame, test: pd.DataFra
         _, parameter, threshold, model, validation = best
         test_probability = model.predict_proba(test_features[input_cols])[:, 1]
         test_metric = classification_metrics(labels[2], test_probability, threshold)
-        joblib.dump(model, output / f"{name}.joblib", compress=3)
+        joblib.dump(model, output / f"models/{name}.joblib", compress=3)
         results[name] = {"parameter": parameter, "threshold": threshold,
                          "estimator_params": model.named_steps["classifier"].get_params(deep=False),
                          "validation": validation, "test": test_metric,
-                         "model_file": f"{name}.joblib"}
+                         "model_file": f"models/{name}.joblib"}
     return {"models": results, "feature_columns": input_cols,
             "history_policy": "训练事件只用严格早于事件时间戳的评分，同秒事件一起排除。验证与测试使用 T1 训练期快照；交互预测若目标组合曾在训练期评分，先从 T1 聚合快照中扣除该组合全部评分。",
             "split_counts": dict(zip(("train", "validation", "test"), map(len, (train, valid, test)))),
@@ -256,10 +238,10 @@ def cluster_summary(profile: pd.DataFrame, x: np.ndarray, labels: np.ndarray) ->
 def train_segments(train: pd.DataFrame, movies: pd.DataFrame, output: Path, components: int,
                    cluster_k: int | None = None) -> dict:
     profile, feature_cols = user_profiles(train, movies)
-    profile.to_csv(output / "user_profiles.csv", index=False)
+    profile.to_csv(output / "tables/user_profiles.csv", index=False)
     scaler = StandardScaler()
     x = scaler.fit_transform(profile[feature_cols].to_numpy(dtype=np.float32))
-    joblib.dump(scaler, output / "profile_scaler.joblib")
+    joblib.dump(scaler, output / "models/profile_scaler.joblib")
     if not 2 <= components < x.shape[1]:
         raise ValueError(f"目标维数必须介于 2 和 {x.shape[1] - 1} 之间。")
     if cluster_k is not None and not 2 <= cluster_k <= min(12, len(x) - 1):
@@ -277,13 +259,13 @@ def train_segments(train: pd.DataFrame, movies: pd.DataFrame, output: Path, comp
             candidates.append((score, k, model, labels, time.perf_counter() - before))
         score, k, model, labels, seconds = max(candidates, key=lambda row: row[0])
         best_k[name] = k
-        joblib.dump(model, output / f"{name}.joblib", compress=3)
-        profile[["UserID"]].assign(cluster=labels).to_csv(output / f"{name}_assignments.csv", index=False)
+        joblib.dump(model, output / f"models/{name}.joblib", compress=3)
+        profile[["UserID"]].assign(cluster=labels).to_csv(output / f"tables/{name}_assignments.csv", index=False)
         clusters[name] = {"n_clusters": k, "silhouette": round(score, 5),
                           "estimator_params": model.get_params(deep=False),
                           "candidate_silhouettes": {str(row[1]): round(row[0], 5) for row in candidates},
                           "seconds": round(seconds, 3), "groups": cluster_summary(profile, x, labels),
-                          "assignments_file": f"{name}_assignments.csv",
+                          "assignments_file": f"tables/{name}_assignments.csv",
                           "new_user_policy": "仅登记训练期已有用户；层次聚类不支持直接预测新用户。"}
     projections = {}
     for name in ("pca", "truncated_svd"):
@@ -292,11 +274,11 @@ def train_segments(train: pd.DataFrame, movies: pd.DataFrame, output: Path, comp
         model = PCA(n_components=components, random_state=SEED) if name == "pca" else TruncatedSVD(n_components=components, random_state=SEED)
         coordinates = model.fit_transform(x)
         projection_seconds = time.perf_counter() - before
-        joblib.dump(model, output / f"{name}.joblib", compress=3)
+        joblib.dump(model, output / f"models/{name}.joblib", compress=3)
         coordinate_frame = pd.DataFrame({"UserID": profile.UserID, **{f"component_{i + 1}": coordinates[:, i] for i in range(components)}})
         for cluster_name in clusters:
             coordinate_frame[cluster_name] = pd.read_csv(output / clusters[cluster_name]["assignments_file"]).cluster
-        coordinate_frame.to_csv(output / f"{name}_coordinates.csv", index=False)
+        coordinate_frame.to_csv(output / f"tables/{name}_coordinates.csv", index=False)
         reconstructed = model.inverse_transform(coordinates)
         reduction = {}
         for cluster_name, k in best_k.items():
@@ -317,40 +299,44 @@ def train_segments(train: pd.DataFrame, movies: pd.DataFrame, output: Path, comp
                              "peak_rss_increment_kib": max(0, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - rss_before),
                              "input_matrix_bytes": int(x.nbytes),
                              "coordinate_bytes": int(coordinates.nbytes),
-                             "comparison": reduction, "coordinates_file": f"{name}_coordinates.csv"}
+                             "comparison": reduction, "coordinates_file": f"tables/{name}_coordinates.csv"}
     return {"users": len(profile), "original_dimensions": x.shape[1], "profile_features": feature_cols,
             "profile_policy": "仅使用 T1 前评分；未看过的类型偏好记为相对个人平均分的中性偏差 0，频率为 0；偏差使用 5 条平滑。",
             "clusters": clusters, "projections": projections,
             "resource_note": "input_matrix_bytes 与 coordinate_bytes 仅衡量 NumPy 特征矩阵和坐标数组；peak_rss_increment_kib 为进程历史峰值增长，可能因前序步骤已分配内存而为 0，不代表降维无需内存。"}
 
 
-def run_experiment(components: int = 2, cluster_k: int | None = None) -> dict:
-    report = source_report()
-    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + os.urandom(4).hex()
-    output = RUNTIME / "experiments" / run_id
+def run_experiment(components: int = 2, cluster_k: int | None = None,
+                   clean_task_id: str | None = None, experiment_id: str | None = None) -> dict:
+    report = source_report(clean_task_id)
+    run_id = experiment_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + os.urandom(4).hex()
+    output = STORE.report_path("experiment", run_id).parent
     output.mkdir(parents=True, exist_ok=False)
-    (output / "status.json").write_text(json.dumps({"status": "running", "stage": "读取清洗数据"}), encoding="utf-8")
+    (output / "models").mkdir()
+    (output / "tables").mkdir()
+    job = RUNTIME / "jobs" / run_id
+    job.mkdir(parents=True, exist_ok=False)
+    (job / "status.json").write_text(json.dumps({"kind": "train", "status": "running", "stage": "读取清洗数据"}), encoding="utf-8")
     try:
         ratings, users, movies = read_clean(report)
         train, valid, test = split_ratings(ratings, report)
-        (output / "status.json").write_text(json.dumps({"status": "running", "stage": "训练两种分类模型"}), encoding="utf-8")
+        (job / "status.json").write_text(json.dumps({"kind": "train", "status": "running", "stage": "训练两种分类模型"}), encoding="utf-8")
         classifiers = train_classifiers(train, valid, test, users, movies, output)
-        (output / "status.json").write_text(json.dumps({"status": "running", "stage": "训练聚类与降维模型"}), encoding="utf-8")
+        (job / "status.json").write_text(json.dumps({"kind": "train", "status": "running", "stage": "训练聚类与降维模型"}), encoding="utf-8")
         segments = train_segments(train, movies, output, components, cluster_k)
         manifest = {"status": "completed", "experiment_id": run_id,
                     "source_task_id": report["task_id"], "cleaned_data_version": report["cleaned_data_version"],
                     "rule_version": report["rule_version"], "boundaries": report["boundaries"],
                     "seed": SEED, "components": components, "requested_clusters": cluster_k,
-                    "command": f"python3 /app/ml_experiment.py train --components {components}" +
+                    "command": f"python3 /app/ml_experiment.py train --clean-task {report['task_id']} --components {components}" +
                                (f" --clusters {cluster_k}" if cluster_k is not None else ""),
                     "classifiers": classifiers, "analysis": segments,
                     "algorithm_note": "逻辑回归与决策树对应分类课件；K-Means 与 Ward 层次聚类对应作业五介绍的课程算法；PCA 与截断 SVD 对应作业六的指定对照方案。选型依据见 docs/迭代二实验报告.md。"}
-        (output / "report.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-        (output / "status.json").write_text(json.dumps({"status": "completed", "stage": "全部实验完成"}), encoding="utf-8")
-        (RUNTIME / "latest_experiment.json").write_text(json.dumps({"experiment_id": run_id, "report": str(output / "report.json")}, ensure_ascii=False), encoding="utf-8")
+        STORE.publish("experiment", manifest)
+        (job / "status.json").write_text(json.dumps({"kind": "train", "status": "completed", "stage": "全部实验完成"}), encoding="utf-8")
         return manifest
     except Exception as exc:
-        (output / "status.json").write_text(json.dumps({"status": "failed", "stage": "实验中断", "error": str(exc)}, ensure_ascii=False), encoding="utf-8")
+        (job / "status.json").write_text(json.dumps({"kind": "train", "status": "failed", "stage": "实验中断", "error": str(exc)}, ensure_ascii=False), encoding="utf-8")
         raise
 
 
@@ -359,5 +345,7 @@ if __name__ == "__main__":
     parser.add_argument("command", choices=["train"])
     parser.add_argument("--components", type=int, default=2)
     parser.add_argument("--clusters", type=int, default=None)
+    parser.add_argument("--clean-task", help="训练使用的清洗任务编号；省略时使用当前所选清洗数据")
+    parser.add_argument("--experiment-id", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    print(json.dumps(run_experiment(args.components, args.clusters), ensure_ascii=False, indent=2))
+    print(json.dumps(run_experiment(args.components, args.clusters, args.clean_task, args.experiment_id), ensure_ascii=False, indent=2))

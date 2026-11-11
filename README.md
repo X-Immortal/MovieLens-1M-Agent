@@ -23,7 +23,7 @@ python3 scripts/init_data.py
 
 `run.sh` 自动校验或下载课程数据，并在 `.env` 不存在时从 `.env.example` 创建配置文件。
 
-打开 <http://localhost:8501>。首次运行时，在页面输入“执行默认规则清洗 MovieLens 1M 并评估五维质量”；完成后打开“分析资料 → 实验管理”，点击“训练新实验”。已有数据和模型时可直接查询。
+打开 <http://localhost:8501>。首次运行时，在页面输入“执行默认规则清洗 MovieLens 1M 并评估五维质量”；完成后打开“分析资料”，选择清洗数据并点击“开始训练”。首次生成的清洗数据和实验会自动选中，已有版本可直接查询。
 
 修改 API 配置后执行 `docker compose up -d --force-recreate`。使用 `docker compose down` 停止服务。源码和原始数据只读挂载，生成结果保存在 `runtime/`。API 未配置或不可用时，自然语言请求返回错误，已保存的对话与报告仍可查看。
 
@@ -37,6 +37,13 @@ python3 scripts/init_data.py
 | 数据质量 | 清洗前后的数据质量有什么变化？ | 五维评分、数据处置计数、异常原因与数据样例 |
 
 在同一会话中可以继续问“同一个用户和电影，换成决策树”“为什么这两个概率不同”。展开“分析依据”查看参数、版本、时间切分和工具调用；“分析资料”提供报告及数据文件下载，散点图下方可下载 PNG。
+
+“分析资料”提供两个独立选择项：
+
+- **清洗数据**：用于质量查询、清洗文件下载和下一次训练，按完成时间与评分条数显示。
+- **分析实验**：用于预测、分群和降维，按训练时间、维数和群数显示，并注明训练来源。
+
+重新清洗或训练会新增版本，保留已有选择；通过下拉框切换后生效并保存。每个实验始终读取其训练时的清洗数据，切换清洗数据不会使旧实验失效。分析与训练在提交时固定版本，运行中切换不影响已提交任务。选择作用于当前服务；历史回答保留原实验结果。完整编号和时间切分位于“版本详情与时间切分”。
 
 会话列表右侧的删除按钮用于删除对应对话。正在分析的会话需等待完成；新建空白对话在发送第一条消息后保存。
 
@@ -71,7 +78,7 @@ T1 是训练期截止时间，T2 是验证期截止时间。训练评分的时�
 
 ## 训练与运行产物
 
-数据版本变化后重新训练。默认生成二维表示，也可以指定维数或群数：
+训练使用当前所选清洗数据，生成独立实验；也可用 `--clean-task <任务编号>` 明确指定历史清洗版本。默认生成二维表示，也可以指定维数或群数：
 
 ```bash
 docker compose run --rm --no-deps movielens-agent python3 /app/ml_experiment.py train
@@ -81,20 +88,34 @@ docker compose run --rm --no-deps movielens-agent python3 /app/ml_experiment.py 
 
 | 项目相对路径 | 内容 |
 | --- | --- |
-| `runtime/latest_report.json` | 最近一次清洗报告及数据、规则版本和时间边界 |
-| `runtime/runs/<task_id>/` | 清洗任务的数据、报告和日志 |
-| `runtime/latest_experiment.json` | 最近一次成功实验的索引 |
-| `runtime/experiments/<experiment_id>/` | 模型、画像、群体归属、降维坐标、T1 快照和实验报告 |
+| `runtime/datasets/<task_id>/` | 三张清洗数据表、`report.json` 与 `rejected/` 异常记录 |
+| `runtime/experiments/<experiment_id>/` | `models/` 模型、`tables/` 分析表与快照、`report.json` |
+| `runtime/jobs/<task_id>/` | 任务状态、`logs/` 日志、`work/` Hadoop 中间文件 |
 | `runtime/sessions/` | 会话消息与工具调用记录 |
+| `runtime/state/selection.json` | 当前选择的清洗版本和分析实验 |
+| `runtime/archive/` | 迁移前的索引、报告副本及历史回归记录 |
 
-这些目录由运行过程创建。随文的[实验结果数据](docs/results/iteration2.json)保存报告所用统计和参数，供阅读与核对。
+这些目录由运行过程创建。服务启动时自动迁移旧目录，保留数据、模型和会话。清洗数据与实验按版本保存；任务中间文件不参与后续模型查询。随文的[实验结果数据](docs/results/iteration2.json)保存报告所用统计和参数，供阅读与核对。
+
+## 模块职责
+
+| 模块 | 职责 |
+| --- | --- |
+| `app/versions.py` | 版本登记、选择持久化、训练来源校验和产物定位 |
+| `app/pipeline.py`、`app/hadoop_jobs/` | Hadoop 清洗和质量评估 |
+| `app/ml_experiment.py` | 特征构造、六种算法训练与评价 |
+| `app/ml_tools.py`、`app/agent.py` | 工具参数校验、保存结果查询和 LLM 工具调用循环 |
+| `app/workspace.py` | 版本摘要和固定版本的下载资源 |
+| `app/web_server.py` | HTTP、会话和后台任务调度 |
+| `app/web/workspace.js` | 版本选择、训练进度和报告下载交互 |
+| `app/migrate_runtime.py` | 旧运行目录迁移 |
 
 ## 验证与提交
 
 协议和会话检查不调用外部模型；算法检查需要完成清洗与训练：
 
 ```bash
-docker compose exec -T movielens-agent python3 -m unittest -v test_agent test_iteration2 test_sessions
+docker compose exec -T movielens-agent python3 -m unittest -v test_agent test_iteration2 test_sessions test_versions
 curl -fsS http://localhost:8501/health
 ```
 

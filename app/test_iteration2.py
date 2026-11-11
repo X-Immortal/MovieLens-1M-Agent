@@ -14,6 +14,7 @@ import pipeline
 import web_server
 from ml_experiment import source_report, strict_prior
 from ml_tools import TOOLS, ToolError, experiment
+from versions import VersionStore
 
 
 class TemporalFeatureTests(unittest.TestCase):
@@ -29,15 +30,16 @@ class TemporalFeatureTests(unittest.TestCase):
         self.assertEqual(prior.loc[prior.Timestamp == 11, "user_sum"].iloc[0], 6)
 
     def test_registered_split_matches_model(self):
-        source = source_report()
         manifest, _ = experiment()
+        source = source_report(manifest["source_task_id"])
         self.assertEqual(manifest["classifiers"]["split_counts"], source["time_split"]["after"])
         self.assertEqual(manifest["boundaries"], source["boundaries"])
         self.assertEqual(manifest["cleaned_data_version"], source["cleaned_data_version"])
 
     def test_rejected_rule_keeps_previous_completed_report(self):
         with TemporaryDirectory() as temporary, patch.object(pipeline, "RUNTIME_DIR", Path(temporary)):
-            latest = Path(temporary) / "latest_report.json"
+            latest = Path(temporary) / "state" / "selection.json"
+            latest.parent.mkdir()
             latest.write_text('{"status":"completed","task_id":"protected"}', encoding="utf-8")
             result = pipeline.run_pipeline("执行自定义清洗规则")
             self.assertEqual(result["failure_code"], "unsupported_rule")
@@ -74,22 +76,23 @@ class ToolTests(unittest.TestCase):
     def test_training_pair_is_removed_from_prediction_history(self):
         _, directory = experiment()
         user_id, movie_id = 1, 1
-        pair = pd.read_csv(directory / "pair_snapshot_t1.csv")
+        pair = pd.read_csv(directory / "tables/pair_snapshot_t1.csv")
         selected = pair[(pair.UserID == user_id) & (pair.MovieID == movie_id)]
         self.assertEqual(len(selected), 1)
-        user = pd.read_csv(directory / "user_snapshot_t1.csv")
+        user = pd.read_csv(directory / "tables/user_snapshot_t1.csv")
         original_count = int(user.loc[user.UserID == user_id, "user_count"].iloc[0])
         prediction = TOOLS["logistic_regression"](user_id, movie_id)
         self.assertTrue(prediction["target_pair_in_training"])
         self.assertEqual(prediction["user_train_ratings"], original_count - int(selected.pair_count.iloc[0]))
 
     def test_missing_model_and_version_mismatch(self):
-        with (TemporaryDirectory() as temporary, patch.object(ml_tools, "RUNTIME", Path(temporary)),
+        with (TemporaryDirectory() as temporary, patch.object(ml_tools, "STORE", VersionStore(Path(temporary))),
               self.assertRaisesRegex(ToolError, "尚未训练")):
             experiment()
-        source = source_report()
+        manifest, _ = experiment()
+        source = source_report(manifest["source_task_id"])
         changed = {**source, "cleaned_data_version": "different-version"}
-        with (patch.object(ml_tools, "source_report", return_value=changed),
+        with (patch.object(ml_tools.STORE, "clean", return_value=changed),
               self.assertRaisesRegex(ToolError, "版本")):
             experiment()
 
@@ -97,11 +100,11 @@ class ToolTests(unittest.TestCase):
 class WebProgressTests(unittest.TestCase):
     def test_running_jobs_show_registered_pipeline_and_training_stage(self):
         with TemporaryDirectory() as temporary, patch.object(web_server, "RUNTIME", Path(temporary)):
-            for folder, job in (("runs", {"kind": "agent", "is_clean": True}),
-                                ("experiments", {"kind": "train", "is_clean": False})):
-                path = Path(temporary) / folder / "sample" / "status.json"
-                path.parent.mkdir(parents=True)
-                path.write_text('{"status":"running","stage":"正在处理真实数据"}', encoding="utf-8")
+            for job in ({"kind": "agent", "is_clean": True},
+                        {"kind": "train", "is_clean": False, "run_id": "sample"}):
+                path = Path(temporary) / "jobs" / "sample" / "status.json"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('{"kind":"clean","status":"running","stage":"正在处理真实数据"}', encoding="utf-8")
                 self.assertEqual(web_server.current_stage({**job, "started_at": time.time() - 2,
                                                            "stage": "正在启动"}), "正在处理真实数据")
 

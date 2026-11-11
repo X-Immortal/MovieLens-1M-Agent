@@ -8,9 +8,11 @@ import os
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from dataclasses import replace
 
 from ml_tools import TOOL_DEFINITIONS, ToolError, execute_tool
 from pipeline import PipelineError
+from versions import STORE, Selection
 
 SYSTEM_PROMPT = """你是 MovieLens 1M 数据分析助手，使用工具完成用户的自然语言分析请求。
 根据当前问题和会话上下文自主选择工具、参数及调用顺序，可以组合分类、聚类和降维工具。
@@ -115,7 +117,8 @@ class MovieLensAgent:
         self.llm = llm or DeepSeekClient()
 
     def run(self, request: str, messages: list[dict] | None = None,
-            on_tool: Callable[[str], None] | None = None) -> dict:
+            on_tool: Callable[[str], None] | None = None, *, selection: Selection | None = None) -> dict:
+        selection = selection or STORE.selection()
         history = messages if messages is not None else []
         # Trim at user-turn boundaries, never between a tool call and its reply.
         starts = [index for index, item in enumerate(history) if item["role"] == "user"]
@@ -126,7 +129,11 @@ class MovieLensAgent:
         try:
             for round_index in range(MAX_TOOL_ROUNDS + 1):
                 final_round = round_index == MAX_TOOL_ROUNDS
-                prompt = [{"role": "system", "content": SYSTEM_PROMPT}, *history]
+                version_prompt = ("\n本次请求所选版本：" + json.dumps(selection.to_dict(), ensure_ascii=False) +
+                                  "。算法查询使用 experiment_id 及其训练数据，质量查询使用 clean_task_id。"
+                                  "历史结果可能属于其他版本；回答当前版本的数值时，必须取得该版本的工具结果。"
+                                  "用户可在分析资料中手动切换版本；训练和清洗完成后保留已有选择。")
+                prompt = [{"role": "system", "content": SYSTEM_PROMPT + version_prompt}, *history]
                 message = self.llm.complete(prompt, tools=TOOL_DEFINITIONS,
                                             tool_choice="none" if final_round else "auto")
                 calls = message.get("tool_calls") or []
@@ -157,7 +164,9 @@ class MovieLensAgent:
                         arguments = json.loads(arguments, parse_constant=reject_nonfinite)
                         if on_tool:
                             on_tool(name)
-                        result = execute_tool(name, arguments)
+                        result = execute_tool(name, arguments, selection=selection)
+                        if name == "hadoop_streaming" and result.get("status") == "completed":
+                            selection = replace(selection, clean_task_id=result["task_id"])
                     except (ToolError, PipelineError, OSError, ValueError, TypeError, KeyError) as exc:
                         result = {"status": "failed", "tool": name, "error": str(exc)}
                     trace.append({"id": call["id"], "name": name, "arguments": arguments,

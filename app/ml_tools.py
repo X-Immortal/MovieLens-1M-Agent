@@ -11,13 +11,12 @@ import joblib
 import pandas as pd
 from jsonschema import Draft202012Validator, ValidationError
 from ml_experiment import (
-    RUNTIME,
     artifact_path,
     feature_frame,
     read_clean,
-    source_report,
 )
 from pipeline import run_pipeline
+from versions import STORE, Selection, VersionError
 
 
 class ToolError(ValueError):
@@ -30,51 +29,37 @@ def result_context(manifest: dict) -> dict:
             "split_counts": manifest["classifiers"]["split_counts"]}
 
 
-def experiment() -> tuple[dict, Path]:
-    pointer = RUNTIME / "latest_experiment.json"
-    if not pointer.is_file():
-        raise ToolError("尚未训练迭代二模型。请先运行实验训练。")
-    reference = json.loads(pointer.read_text(encoding="utf-8"))
-    path = Path(reference["report"])
-    if not path.exists() and str(path).startswith("/runtime/"):
-        path = RUNTIME / str(path).removeprefix("/runtime/")
-    if not path.is_file():
-        raise ToolError("实验索引指向的报告不存在。")
-    manifest = json.loads(path.read_text(encoding="utf-8"))
-    if manifest.get("status") != "completed":
-        raise ToolError("迭代二实验尚未完成。")
-    source = source_report()
-    if (manifest["cleaned_data_version"] != source["cleaned_data_version"] or
-            manifest["rule_version"] != source["rule_version"] or
-            manifest["boundaries"] != source["boundaries"]):
-        raise ToolError("模型与当前清洗数据版本、规则版本或 T1/T2 不一致；请重新训练或恢复对应数据报告。")
-    return manifest, path.parent
+def experiment(experiment_id: str | None = None) -> tuple[dict, Path]:
+    try:
+        return STORE.experiment(experiment_id)
+    except VersionError as exc:
+        raise ToolError(str(exc)) from exc
 
 
 @lru_cache(maxsize=2)
-def _reference_tables(version: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-    _, users, movies = read_clean(source_report())
+def _reference_tables(task_id: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    _, users, movies = read_clean(STORE.clean(task_id))
     return users, movies
 
 
 @lru_cache(maxsize=2)
 def _pair_stats(directory: str) -> pd.DataFrame:
-    return pd.read_csv(Path(directory) / "pair_snapshot_t1.csv").set_index(["UserID", "MovieID"])
+    return pd.read_csv(Path(directory) / "tables/pair_snapshot_t1.csv").set_index(["UserID", "MovieID"])
 
 
-def _classify(algorithm: str, user_id: int, movie_id: int) -> dict:
-    manifest, directory = experiment()
+def _classify(algorithm: str, user_id: int, movie_id: int, experiment_id: str | None = None) -> dict:
+    manifest, directory = experiment(experiment_id)
     if not isinstance(user_id, int) or user_id <= 0 or not isinstance(movie_id, int) or movie_id <= 0:
         raise ToolError("UserID 和 MovieID 必须为正整数。")
-    users, movies = _reference_tables(manifest["cleaned_data_version"])
+    users, movies = _reference_tables(manifest["source_task_id"])
     user = users.loc[users.UserID == user_id]
     movie = movies.loc[movies.MovieID == movie_id]
     if user.empty:
         raise ToolError(f"未知 UserID：{user_id}。")
     if movie.empty:
         raise ToolError(f"未知 MovieID：{movie_id}。")
-    user_stats = pd.read_csv(directory / "user_snapshot_t1.csv")
-    movie_stats = pd.read_csv(directory / "movie_snapshot_t1.csv")
+    user_stats = pd.read_csv(directory / "tables/user_snapshot_t1.csv")
+    movie_stats = pd.read_csv(directory / "tables/movie_snapshot_t1.csv")
     pair_table = _pair_stats(str(directory))
     pair_in_train = (user_id, movie_id) in pair_table.index
     if pair_in_train:
@@ -109,17 +94,17 @@ def _classify(algorithm: str, user_id: int, movie_id: int) -> dict:
             **result_context(manifest)}
 
 
-def logistic_regression(user_id: int, movie_id: int) -> dict:
-    return _classify("logistic_regression", user_id, movie_id)
+def logistic_regression(user_id: int, movie_id: int, *, experiment_id: str | None = None) -> dict:
+    return _classify("logistic_regression", user_id, movie_id, experiment_id)
 
 
-def decision_tree(user_id: int, movie_id: int) -> dict:
-    return _classify("decision_tree", user_id, movie_id)
+def decision_tree(user_id: int, movie_id: int, *, experiment_id: str | None = None) -> dict:
+    return _classify("decision_tree", user_id, movie_id, experiment_id)
 
 
 def _cluster(algorithm: str, user_id: int | None = None, n_clusters: int | None = None,
-             user_ids: list[int] | None = None) -> dict:
-    manifest, directory = experiment()
+             user_ids: list[int] | None = None, *, experiment_id: str | None = None) -> dict:
+    manifest, directory = experiment(experiment_id)
     details = manifest["analysis"]["clusters"][algorithm]
     if n_clusters is not None and not 2 <= n_clusters <= 12:
         raise ToolError("群体数量必须介于 2 和 12 之间。")
@@ -132,7 +117,7 @@ def _cluster(algorithm: str, user_id: int | None = None, n_clusters: int | None 
               "estimator_params": details["estimator_params"],
               "users": len(assignments), **result_context(manifest),
               "profile_policy": manifest["analysis"]["profile_policy"]}
-    profiles = pd.read_csv(directory / "user_profiles.csv")
+    profiles = pd.read_csv(directory / "tables/user_profiles.csv")
     if user_id is not None:
         if not isinstance(user_id, int) or user_id <= 0:
             raise ToolError("UserID 必须为正整数。")
@@ -167,19 +152,19 @@ def _cluster(algorithm: str, user_id: int | None = None, n_clusters: int | None 
 
 
 def kmeans(user_id: int | None = None, n_clusters: int | None = None,
-           user_ids: list[int] | None = None) -> dict:
-    return _cluster("kmeans", user_id, n_clusters, user_ids)
+           user_ids: list[int] | None = None, *, experiment_id: str | None = None) -> dict:
+    return _cluster("kmeans", user_id, n_clusters, user_ids, experiment_id=experiment_id)
 
 
 def agglomerative(user_id: int | None = None, n_clusters: int | None = None,
-                  user_ids: list[int] | None = None) -> dict:
-    return _cluster("agglomerative", user_id, n_clusters, user_ids)
+                  user_ids: list[int] | None = None, *, experiment_id: str | None = None) -> dict:
+    return _cluster("agglomerative", user_id, n_clusters, user_ids, experiment_id=experiment_id)
 
 
 def _projection(algorithm: str, components: int | None = None, user_ids: list[int] | None = None,
                 retention_threshold: float | None = None, comparison_tools: list[str] | None = None,
-                n_clusters: int | None = None) -> dict:
-    manifest, directory = experiment()
+                n_clusters: int | None = None, *, experiment_id: str | None = None) -> dict:
+    manifest, directory = experiment(experiment_id)
     details = manifest["analysis"]["projections"][algorithm]
     if components is not None and components < 2:
         raise ToolError("用于二维图的目标维数至少为 2。")
@@ -210,7 +195,7 @@ def _projection(algorithm: str, components: int | None = None, user_ids: list[in
     sample = coords.head(1000)
     if selected_users:
         sample = pd.concat([sample, coords[coords.UserID.isin(user_ids)]]).drop_duplicates("UserID")
-    model = joblib.load(directory / f"{algorithm}.joblib")
+    model = joblib.load(directory / f"models/{algorithm}.joblib")
     features = manifest["analysis"]["profile_features"]
     directions = []
     for index, weights in enumerate(model.components_):
@@ -243,14 +228,14 @@ def _projection(algorithm: str, components: int | None = None, user_ids: list[in
 
 def pca(components: int | None = None, user_ids: list[int] | None = None,
         retention_threshold: float | None = None, comparison_tools: list[str] | None = None,
-        n_clusters: int | None = None) -> dict:
-    return _projection("pca", components, user_ids, retention_threshold, comparison_tools, n_clusters)
+        n_clusters: int | None = None, *, experiment_id: str | None = None) -> dict:
+    return _projection("pca", components, user_ids, retention_threshold, comparison_tools, n_clusters, experiment_id=experiment_id)
 
 
 def truncated_svd(components: int | None = None, user_ids: list[int] | None = None,
                   retention_threshold: float | None = None, comparison_tools: list[str] | None = None,
-                  n_clusters: int | None = None) -> dict:
-    return _projection("truncated_svd", components, user_ids, retention_threshold, comparison_tools, n_clusters)
+                  n_clusters: int | None = None, *, experiment_id: str | None = None) -> dict:
+    return _projection("truncated_svd", components, user_ids, retention_threshold, comparison_tools, n_clusters, experiment_id=experiment_id)
 
 
 TOOLS = {"logistic_regression": logistic_regression, "decision_tree": decision_tree,
@@ -260,23 +245,17 @@ TOOLS = {"logistic_regression": logistic_regression, "decision_tree": decision_t
 
 def list_experiments() -> list[dict]:
     history = []
-    for path in sorted((RUNTIME / "experiments").glob("*/report.json"), reverse=True):
-        try:
-            report = json.loads(path.read_text(encoding="utf-8"))
-            history.append({
-                "experiment_id": report["experiment_id"],
-                "status": report["status"],
-                "data_version": report["cleaned_data_version"],
-                "T1": report["boundaries"]["T1"], "T2": report["boundaries"]["T2"],
-                "logistic_test_f1": report["classifiers"]["models"]["logistic_regression"]["test"]["f1"],
-                "tree_test_f1": report["classifiers"]["models"]["decision_tree"]["test"]["f1"],
-                "kmeans_silhouette": report["analysis"]["clusters"]["kmeans"]["silhouette"],
-                "agglomerative_silhouette": report["analysis"]["clusters"]["agglomerative"]["silhouette"],
-                "components": report["components"],
-                "scope": "最终实现" if (path.parent / "pair_snapshot_t1.csv").is_file() else "开发过程实验",
-            })
-        except (ValueError, KeyError, OSError):
-            continue
+    for report in STORE.reports("experiment"):
+        history.append({
+            "experiment_id": report["experiment_id"], "status": report["status"],
+            "data_version": report["cleaned_data_version"], "source_task_id": report["source_task_id"],
+            "T1": report["boundaries"]["T1"], "T2": report["boundaries"]["T2"],
+            "logistic_test_f1": report["classifiers"]["models"]["logistic_regression"]["test"]["f1"],
+            "tree_test_f1": report["classifiers"]["models"]["decision_tree"]["test"]["f1"],
+            "kmeans_silhouette": report["analysis"]["clusters"]["kmeans"]["silhouette"],
+            "agglomerative_silhouette": report["analysis"]["clusters"]["agglomerative"]["silhouette"],
+            "components": report["components"],
+        })
     return history
 
 
@@ -344,7 +323,7 @@ TOOL_VALIDATORS = {item["function"]["name"]: Draft202012Validator(item["function
                    for item in TOOL_DEFINITIONS}
 
 
-def execute_tool(name: str, arguments: dict) -> dict:
+def execute_tool(name: str, arguments: dict, *, selection: Selection | None = None) -> dict:
     """Validate model arguments before invoking an explicitly registered function."""
     if name not in TOOL_VALIDATORS:
         raise ToolError(f"未登记工具：{name}。")
@@ -354,21 +333,26 @@ def execute_tool(name: str, arguments: dict) -> dict:
     except ValidationError as exc:
         field = ".".join(str(part) for part in exc.absolute_path) or "参数"
         raise ToolError(f"{name} 的 {field} 无效：{exc.message}") from exc
+    if selection is not None and name in TOOLS and selection.experiment_id is None:
+        raise ToolError("尚未选择分析实验，请先训练或选择已有实验。")
+    experiment_id = selection.experiment_id if selection else None
     if name in ("logistic_regression", "decision_tree"):
         if arguments["mode"] == "metrics":
-            manifest, _ = experiment()
+            manifest, _ = experiment(experiment_id)
             result = {**manifest["classifiers"]["models"][name],
                       "feature_columns": manifest["classifiers"]["feature_columns"],
                       **result_context(manifest)}
         else:
-            result = TOOLS[name](arguments["user_id"], arguments["movie_id"])
+            result = TOOLS[name](arguments["user_id"], arguments["movie_id"], experiment_id=experiment_id)
     elif name in TOOLS:
-        result = TOOLS[name](**arguments)
+        result = TOOLS[name](**arguments, experiment_id=experiment_id)
         if TOOL_TASKS[name] == "reduction":
             result["coordinate_label_policy"] = "坐标表的 kmeans/agglomerative 标签来自原始画像空间。降维空间仅提供整体聚类对照指标，未返回逐用户标签。"
             result["variance_policy"] = "explained_variance_ratio_sum 是保留的方差比例；原空间与降维空间的轮廓系数分别按各自距离计算。"
     elif name == "quality_report":
-        result = source_report()
+        if selection is not None and selection.clean_task_id is None:
+            raise ToolError("尚未选择清洗数据，请先执行清洗。")
+        result = STORE.clean(selection.clean_task_id if selection else None)
     elif name == "experiment_history":
         result = {"experiments": list_experiments()}
     else:

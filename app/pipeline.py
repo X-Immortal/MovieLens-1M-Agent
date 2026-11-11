@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import glob
+import hashlib
 import json
 import os
 import shutil
 import subprocess
+import threading
 import uuid
-import hashlib
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
+from versions import VersionStore
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data/ml-1m"))
@@ -38,6 +40,7 @@ SCORING_METHOD = {
     "limitations": "格式和引用一致不代表用户自填属性现实真实；历史数据的时效性只能按固定窗口判断。",
 }
 ACTIVE_STATUS_PATH: Path | None = None
+CLEAN_LOCK = threading.Lock()
 
 
 class PipelineError(RuntimeError):
@@ -47,7 +50,7 @@ class PipelineError(RuntimeError):
 
 
 def _write_status(status_path: Path, status: str, **extra) -> None:
-    payload = {"status": status, "updated_at": datetime.now(timezone.utc).isoformat(), **extra}
+    payload = {"kind": "clean", "status": status, "updated_at": datetime.now(UTC).isoformat(), **extra}
     status_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     with status_path.with_name("status_history.jsonl").open("a", encoding="utf-8") as history:
         history.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n")
@@ -66,7 +69,7 @@ def _run(cmd: list[str], log_file: Path) -> None:
     log_file.parent.mkdir(parents=True, exist_ok=True)
     with log_file.open("w", encoding="utf-8") as log:
         log.write("$ " + " ".join(cmd) + "\n")
-        process = subprocess.run(cmd, cwd="/app", stdout=log, stderr=subprocess.STDOUT, text=True)
+        process = subprocess.run(cmd, cwd="/app", stdout=log, stderr=subprocess.STDOUT, text=True, check=False)
     if process.returncode != 0:
         tail = log_file.read_text(encoding="utf-8", errors="replace")[-4000:]
         if ACTIVE_STATUS_PATH:
@@ -132,7 +135,7 @@ def _quality_job(table: str, input_path: Path, output_path: Path, side_users: Pa
     raise PipelineError(f"Hadoop 质量作业没有产生 summary：{table}")
 
 
-def _clean_job(table: str, input_path: Path, output_path: Path, side_users: Path | None, side_movies: Path | None, log_dir: Path) -> dict:
+def _clean_job(table: str, input_path: Path, output_path: Path, side_users: Path | None, side_movies: Path | None, log_dir: Path, data_dir: Path) -> dict:
     args = ["python3", "/app/hadoop_jobs/clean_mapper.py", "--table", table]
     if side_users:
         args += ["--users-file", str(side_users)]
@@ -142,10 +145,10 @@ def _clean_job(table: str, input_path: Path, output_path: Path, side_users: Path
         f"clean_{table}", input_path, output_path,
         " ".join(args), "python3 /app/hadoop_jobs/clean_reducer.py", log_dir,
     )
-    clean_file = output_path.parent / f"{table}.dat"
-    reject_file = output_path.parent / f"{table}.rejected.jsonl"
-    duplicate_file = output_path.parent / f"{table}.duplicates.dat"
-    conflict_file = output_path.parent / f"{table}.conflicts.jsonl"
+    clean_file = data_dir / f"{table}.dat"
+    reject_file = data_dir / "rejected" / f"{table}.rejected.jsonl"
+    duplicate_file = data_dir / "rejected" / f"{table}.duplicates.dat"
+    conflict_file = data_dir / "rejected" / f"{table}.conflicts.jsonl"
     counts = {"cleaned": 0, "repaired": 0, "rejected": 0, "duplicates": 0, "conflicts": 0}
     reject_reasons = Counter()
     reject_examples = defaultdict(list)
@@ -193,6 +196,7 @@ def _clean_job(table: str, input_path: Path, output_path: Path, side_users: Path
         "clean_file": str(clean_file),
         "reject_file": str(reject_file),
         "conflict_file": str(conflict_file),
+        "duplicate_file": str(duplicate_file),
     }
 
 
@@ -230,12 +234,23 @@ def _request_config(request: str) -> tuple[str, bool, str]:
 
 
 def run_pipeline(request: str = "请使用默认规则清洗 MovieLens 1M，并评估清洗前后的五维质量") -> dict:
+    if not CLEAN_LOCK.acquire(blocking=False):
+        raise PipelineError("已有清洗任务正在运行，请等待完成后再执行。")
+    try:
+        return _run_pipeline(request)
+    finally:
+        global ACTIVE_STATUS_PATH
+        ACTIVE_STATUS_PATH = None
+        CLEAN_LOCK.release()
+
+
+def _run_pipeline(request: str) -> dict:
     global ACTIVE_STATUS_PATH
     if not all(path.exists() for path in TABLE_FILES.values()):
         missing = [str(path) for path in TABLE_FILES.values() if not path.exists()]
         raise PipelineError("缺少数据文件：" + ", ".join(missing))
-    task_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
-    task_dir = RUNTIME_DIR / "runs" / task_id
+    task_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
+    task_dir = RUNTIME_DIR / "jobs" / task_id
     task_dir.mkdir(parents=True, exist_ok=True)
     status_path = task_dir / "status.json"
     ACTIVE_STATUS_PATH = status_path
@@ -252,9 +267,12 @@ def run_pipeline(request: str = "请使用默认规则清洗 MovieLens 1M，并�
         _write_status(status_path, "failed", task_id=task_id, error=resolution, failure_code="unsupported_rule")
         ACTIVE_STATUS_PATH = None
         return report
-    before_dir = task_dir / "quality_before"
-    clean_dir = task_dir / "clean"
-    after_dir = task_dir / "quality_after"
+    data_dir = RUNTIME_DIR / "datasets" / task_id
+    (data_dir / "rejected").mkdir(parents=True, exist_ok=True)
+    work = task_dir / "work"
+    before_dir = work / "quality_before"
+    clean_dir = work / "clean"
+    after_dir = work / "quality_after"
     log_dir = task_dir / "logs"
     for path in (before_dir, clean_dir, after_dir, log_dir):
         path.mkdir(parents=True, exist_ok=True)
@@ -266,11 +284,11 @@ def run_pipeline(request: str = "请使用默认规则清洗 MovieLens 1M，并�
         for table in TABLES
     }
     _write_status(status_path, "running", task_id=task_id, stage="Hadoop 正在清洗用户、电影和评分")
-    users_clean = _clean_job("users", TABLE_FILES["users"], clean_dir / "users_job", None, None, log_dir)
-    movies_clean = _clean_job("movies", TABLE_FILES["movies"], clean_dir / "movies_job", None, None, log_dir)
+    users_clean = _clean_job("users", TABLE_FILES["users"], clean_dir / "users_job", None, None, log_dir, data_dir)
+    movies_clean = _clean_job("movies", TABLE_FILES["movies"], clean_dir / "movies_job", None, None, log_dir, data_dir)
     ratings_clean = _clean_job(
         "ratings", TABLE_FILES["ratings"], clean_dir / "ratings_job",
-        Path(users_clean["clean_file"]), Path(movies_clean["clean_file"]), log_dir,
+        Path(users_clean["clean_file"]), Path(movies_clean["clean_file"]), log_dir, data_dir,
     )
     cleaned_files = {table: Path(item["clean_file"]) for table, item in {
         "users": users_clean, "movies": movies_clean, "ratings": ratings_clean,
@@ -284,7 +302,7 @@ def run_pipeline(request: str = "请使用默认规则清洗 MovieLens 1M，并�
     }
     cleaning = {"users": users_clean, "movies": movies_clean, "ratings": ratings_clean}
     _write_status(status_path, "running", task_id=task_id, stage="Hadoop 正在汇总五维质量评分")
-    score = _score_hadoop(before, after, task_dir, log_dir)
+    score = _score_hadoop(before, after, work, log_dir)
     report = {
         "status": "completed",
         "task_id": task_id,
@@ -321,9 +339,9 @@ def run_pipeline(request: str = "请使用默认规则清洗 MovieLens 1M，并�
             "rejected 文件保留原始行及规则原因，不能把隔离行当作已修复。",
         ],
     }
-    report_path = task_dir / "report.json"
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    (RUNTIME_DIR / "latest_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    store = VersionStore(RUNTIME_DIR)
+    store.publish("clean", report)
+    report_path = store.report_path("clean", task_id)
     _write_status(status_path, "completed", task_id=task_id, report=str(report_path))
     ACTIVE_STATUS_PATH = None
     return report

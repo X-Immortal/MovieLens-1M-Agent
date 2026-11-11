@@ -1,10 +1,12 @@
+import {setupWorkspace, versionTime, fileSize} from './workspace.js';
+
 const $ = (selector) => document.querySelector(selector);
 const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const pct = (value, digits = 1) => typeof value === 'number' && Number.isFinite(value) ? `${(Number(value) * 100).toFixed(digits)}%` : '—';
 const num = (value, digits = 3) => typeof value === 'number' && Number.isFinite(value) ? Number(value).toFixed(digits) : '—';
 const names = {logistic_regression:'逻辑回归',decision_tree:'决策树',kmeans:'K-Means',agglomerative:'层次聚类',pca:'PCA',truncated_svd:'Truncated SVD',quality_report:'质量报告',hadoop_streaming:'Hadoop 清洗',experiment_history:'实验记录'};
 const palette = ['#2d7c9a','#e1a466','#74a883','#9c83b5','#bf6f7b','#7d93bd','#a6a060','#619e9c'];
-let state = {sessionId:null, session:null, sessions:[], jobId:null, jobSessionId:null, trainId:null, bootstrap:null, sending:false};
+let state = {sessionId:null, session:null, sessions:[], jobId:null, jobSessionId:null, bootstrap:null, sending:false, selecting:false};
 
 async function api(path, options = {}) {
   const response = await fetch(path, {headers: {'Content-Type':'application/json'}, ...options});
@@ -74,36 +76,10 @@ function setPanel(name, open) {
   drawConversationPlots();
 }
 
-function fileSize(bytes) {
-  if (!Number.isFinite(bytes)) return '—';
-  return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(bytes / 1024) + ' KB';
-}
-
-function renderInspector() {
-  const b = state.bootstrap;
-  if (!b) return;
-  const notices = [];
-  if (!b.deepseek_configured) notices.push('请配置 DeepSeek API 后再开始分析。');
-  if (!b.model_ready) notices.push(b.quality ? '模型尚未就绪，可在“分析资料”的实验管理中训练。' : '请先执行数据清洗，再训练模型。');
-  $('#setup-notice').textContent = notices.join(' ');
-  $('#setup-notice').hidden = !notices.length;
-  $('#data-status').innerHTML =
-    '<div class="data-line"><span>清洗数据</span><strong>' + (b.quality ? '已生成' : '待清洗') + '</strong></div>' +
-    '<div class="data-line"><span>分析模型</span><strong>' + (b.model_ready ? '已就绪' : '待训练') + '</strong></div>' +
-    '<div class="data-line"><span>DeepSeek API</span><strong>' + (b.deepseek_configured ? '已配置' : '未配置') + '</strong></div>' +
-    '<dl class="data-version">' +
-    (b.quality?.split_counts ? '<dt>训练 / 验证 / 测试</dt><dd>' + Object.values(b.quality.split_counts).map(value => Number(value).toLocaleString()).join(' / ') + '</dd>' : '') +
-    (b.quality?.boundaries?.T1 ? '<dt>时间边界</dt><dd>T1 ' + escapeHTML(b.quality.boundaries.T1) + '<br>T2 ' + escapeHTML(b.quality.boundaries.T2) + '</dd>' : '') +
-    (b.experiment ? '<dt>模型版本</dt><dd>' + escapeHTML(b.experiment.experiment_id) + '</dd>' : '') +
-    (b.quality ? '<dt>数据版本</dt><dd>' + escapeHTML(b.quality.data_version) + '</dd>' : '') + '</dl>';
-  const files = b.artifacts || [];
-  const links = entries => entries.map(file =>
-    '<a class="artifact-link" href="/api/artifacts/' + encodeURIComponent(file.id) + '" download><span class="file-label">' +
-    escapeHTML(file.label) + '</span><span class="size">' + fileSize(file.size) + '</span></a>'
-  ).join('') || '<p class="side-copy">完成清洗和训练后可下载。</p>';
-  $('#report-list').innerHTML = links(files.filter(file => file.filename.endsWith('.json')));
-  $('#artifact-list').innerHTML = links(files.filter(file => !file.filename.endsWith('.json')));
-}
+const workspace = setupWorkspace({api, toast, refresh:async () => { await refreshBootstrap(); renderConversation(); }, onSelecting(value) {
+  state.selecting = value;
+  $('#send').disabled = value || !!state.jobId || state.sending || state.selecting;
+}});
 
 function welcome() {
   const examples = [
@@ -259,7 +235,7 @@ function renderReduction(results, suffix) {
 
 function renderHistory(results) {
   return '<h3>实验记录</h3>' + table(['实验','维数','逻辑回归 F1','K-Means 轮廓系数'], results.map(item => [
-    item.experiment_id, item.components, num(item.logistic_test_f1), num(item.kmeans_silhouette,5)
+    versionTime(item.experiment_id), item.components, num(item.logistic_test_f1), num(item.kmeans_silhouette,5)
   ]), '已登记实验');
 }
 
@@ -343,6 +319,7 @@ function renderAnswer(answer, index) {
     return '<section class="result-section">' + content + '</section>';
   }).join('');
   return '<article class="message"><div class="message-meta"><span>MovieLens Agent</span>' +
+    (answer.experiment_id ? '<span>基于 ' + escapeHTML(versionTime(answer.experiment_id)) + ' 的实验</span>' : '') +
     (status ? '<span class="answer-state">' + status + '</span>' : '') + '</div><div class="answer">' +
     (answer.error ? '<p class="error-note">' + escapeHTML(answer.error) + '</p>' : '') +
     '<div class="answer-prose">' + prose(answer.summary) + prose(answer.explanation) + '</div>' +
@@ -432,13 +409,13 @@ function renderConversation() {
   const conversation = $('#conversation');
   const target = conversation.querySelector('#running') || [...conversation.querySelectorAll('.message')].at(-1);
   conversation.scrollTop = target ? target.getBoundingClientRect().top - conversation.getBoundingClientRect().top + conversation.scrollTop - 12 : 0;
-  $('#send').disabled = !!state.jobId || state.sending;
+  $('#send').disabled = !!state.jobId || state.sending || state.selecting;
 }
 
 async function refreshBootstrap() {
   state.bootstrap = await api('/api/bootstrap');
   state.sessions = state.bootstrap.sessions;
-  renderRail(); renderInspector();
+  renderRail(); workspace.render(state.bootstrap);
 }
 
 async function openSession(id) {
@@ -483,7 +460,7 @@ async function pollJob(jobId) {
 
 async function sendPrompt(raw) {
   const content = String(raw || '').trim();
-  if (!content || state.jobId || state.sending) return;
+  if (!content || state.jobId || state.sending || state.selecting) return;
   state.sending = true;
   $('#send').disabled = true;
   $('#response-status').textContent = '';
@@ -497,20 +474,7 @@ async function sendPrompt(raw) {
     $('#prompt').value=''; state.jobId=job.job_id; state.jobSessionId=id;
     await openSession(id); await refreshBootstrap(); pollJob(job.job_id);
   } catch (error) { toast(error.message); }
-  finally { state.sending = false; $('#send').disabled = !!state.jobId; }
-}
-
-async function pollTrain(jobId) {
-  while (state.trainId === jobId) {
-    await new Promise(resolve => setTimeout(resolve, 1600));
-    try {
-      const job=await api(`/api/jobs/${jobId}`);
-      if (job.state === 'running') { $('#train-status').textContent = job.stage || '正在训练六种分析模型。'; continue; }
-      state.trainId=null;$('#train').disabled=false;
-      $('#train-status').textContent=job.state === 'completed' ? '新实验已训练完成。' : `训练失败：${job.error || '查看容器日志'}`;
-      await refreshBootstrap(); return;
-    } catch (error) { state.trainId=null;$('#train').disabled=false;toast(error.message);return; }
-  }
+  finally { state.sending = false; $('#send').disabled = !!state.jobId || state.selecting; }
 }
 
 $('#new-session').addEventListener('click',createSession);
@@ -520,10 +484,6 @@ $('#conversation').addEventListener('click',event=>{
 });
 $('#composer').addEventListener('submit',event=>{event.preventDefault();sendPrompt($('#prompt').value);});
 $('#prompt').addEventListener('keydown',event=>{if(event.key==='Enter' && !event.shiftKey && !event.isComposing){event.preventDefault();sendPrompt($('#prompt').value);}});
-$('#train').addEventListener('click',async()=>{
-  try {const job=await api('/api/train',{method:'POST',body:'{}'});state.trainId=job.job_id;$('#train').disabled=true;$('#train-status').textContent='正在训练六种分析模型，完成后更新当前实验。';pollTrain(job.job_id);}
-  catch(error){toast(error.message);}
-});
 window.addEventListener('resize', drawConversationPlots);
 for (const panel of ['history', 'inspector']) {
   $('#toggle-' + panel).addEventListener('click', () => setPanel(panel, $('#toggle-' + panel).getAttribute('aria-expanded') !== 'true'));

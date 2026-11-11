@@ -18,7 +18,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from agent import MovieLensAgent, conversation_history
-from ml_experiment import RUNTIME
+from versions import RUNTIME, STORE, Selection, VersionError
+from workspace import artifacts, overview, public_artifacts
 
 WEB = Path(__file__).parent / "web"
 SESSIONS = RUNTIME / "sessions"
@@ -59,84 +60,29 @@ def list_sessions() -> list[dict]:
     return sorted(sessions, key=lambda item: item.get("created_at") or "", reverse=True)
 
 
-def current_reports() -> tuple[dict | None, dict | None, Path | None]:
-    quality = None
-    experiment = None
-    directory = None
-    try:
-        quality = read_json(RUNTIME / "latest_report.json")
-    except (OSError, ValueError):
-        pass
-    try:
-        pointer = read_json(RUNTIME / "latest_experiment.json")
-        candidate = Path(pointer["report"])
-        if not candidate.is_file() and str(candidate).startswith("/runtime/"):
-            candidate = RUNTIME / str(candidate).removeprefix("/runtime/")
-        if candidate.resolve().is_relative_to(RUNTIME.resolve()):
-            experiment = read_json(candidate)
-            directory = candidate.parent
-    except (OSError, ValueError, KeyError):
-        pass
-    return quality, experiment, directory
-
-
-def artifacts() -> list[dict]:
-    quality, experiment, directory = current_reports()
-    rows: list[tuple[str, str, Path]] = []
-    if quality:
-        rows.append(("hadoop-report", "Hadoop 清洗报告", RUNTIME / "latest_report.json"))
-        for name, label in (("users", "用户清洗数据"), ("movies", "电影清洗数据"), ("ratings", "评分清洗数据")):
-            filename = quality.get("cleaning", {}).get(name, {}).get("clean_file")
-            if filename:
-                rows.append((f"clean-{name}", label, Path(filename)))
-    if experiment and directory:
-        rows.append(("experiment-report", "模型实验报告", directory / "report.json"))
-        for filename, label in (("user_profiles.csv", "用户画像"),
-                                ("kmeans_assignments.csv", "K-Means 用户分群"),
-                                ("agglomerative_assignments.csv", "层次聚类用户分群"),
-                                ("pca_coordinates.csv", "PCA 二维坐标"),
-                                ("truncated_svd_coordinates.csv", "SVD 二维坐标")):
-            rows.append((filename, label, directory / filename))
-    result = []
-    for artifact_id, label, path in rows:
-        if not path.is_file() and str(path).startswith("/runtime/"):
-            path = RUNTIME / str(path).removeprefix("/runtime/")
-        if path.is_file() and path.resolve().is_relative_to(RUNTIME.resolve()):
-            result.append({"id": artifact_id, "label": label, "filename": path.name,
-                           "size": path.stat().st_size, "path": path})
-    return result
-
-
 def bootstrap() -> dict:
-    quality, experiment, _ = current_reports()
-    model_ready = bool(quality and experiment and
-                       quality.get("cleaned_data_version") == experiment.get("cleaned_data_version") and
-                       quality.get("rule_version") == experiment.get("rule_version") and
-                       quality.get("boundaries") == experiment.get("boundaries"))
-    return {"sessions": list_sessions(), "quality": {
-                "task_id": quality.get("task_id"), "data_version": quality.get("cleaned_data_version"),
-                "boundaries": {key: quality.get("boundaries", {}).get(key) for key in ("T1", "T2")},
-                "split_counts": quality.get("time_split", {}).get("after")
-            } if quality else None,
-            "experiment": {"experiment_id": experiment.get("experiment_id"),
-                           "components": experiment.get("components")
-                           } if experiment else None,
-            "model_ready": model_ready,
+    snapshot = overview(STORE)
+    return {**snapshot, "sessions": list_sessions(),
             "deepseek_configured": bool(os.environ.get("DEEPSEEK_API_KEY", "").strip()),
-            "artifacts": [{key: row[key] for key in ("id", "label", "filename", "size")}
-                          for row in artifacts()]}
+            "artifacts": public_artifacts(STORE, Selection(**snapshot["selection"]))}
 
 
 def current_stage(job: dict) -> str:
-    root = RUNTIME / ("runs" if job.get("is_clean") else "experiments")
+    root = RUNTIME / "jobs"
     if not job.get("is_clean") and job.get("kind") != "train":
         return job["stage"]
+    if job.get("run_id"):
+        path = root / job["run_id"] / "status.json"
+        try:
+            return read_json(path).get("stage") or job["stage"]
+        except (OSError, ValueError):
+            return job["stage"]
     candidates = []
     for path in root.glob("*/status.json"):
         try:
-            if path.stat().st_mtime >= job["started_at"] - 1:
+            if path.stat().st_mtime >= job["started_at"] - 1 and read_json(path).get("kind") == "clean":
                 candidates.append(path)
-        except OSError:
+        except (OSError, ValueError):
             continue
     if not candidates:
         return job["stage"]
@@ -146,18 +92,18 @@ def current_stage(job: dict) -> str:
         return job["stage"]
 
 
-def do_agent(job_id: str, session_id: str, prompt: str, messages: list[dict]) -> None:
+def do_agent(job_id: str, session_id: str, prompt: str, messages: list[dict], selection: Selection) -> None:
     def on_tool(name: str) -> None:
         with LOCK:
             JOBS[job_id].update(stage=f"正在执行 {name}", is_clean=name == "hadoop_streaming")
 
     try:
-        answer = MovieLensAgent().run(prompt, messages, on_tool)
+        answer = MovieLensAgent().run(prompt, messages, on_tool, selection=selection)
         with LOCK:
             session = get_session(session_id)
             if session is None:
                 raise FileNotFoundError("会话文件不存在。")
-            session["messages"].append({"role": "assistant", "answer": answer})
+            session["messages"].append({"role": "assistant", "answer": answer, "selection": selection.to_dict()})
             session["llm_messages"] = messages
             save_session(session)
             JOBS[job_id].update(state="completed", answer=answer)
@@ -166,14 +112,18 @@ def do_agent(job_id: str, session_id: str, prompt: str, messages: list[dict]) ->
             JOBS[job_id].update(state="failed", error=str(exc))
 
 
-def do_train(job_id: str) -> None:
+def do_train(job_id: str, clean_task_id: str, run_id: str) -> None:
     try:
-        process = subprocess.run(["python3", "/app/ml_experiment.py", "train"],
+        process = subprocess.run(["python3", "/app/ml_experiment.py", "train",
+                                  "--clean-task", clean_task_id, "--experiment-id", run_id],
                                  text=True, capture_output=True, check=False)
+        log = RUNTIME / "jobs" / run_id / "logs" / "train.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(process.stdout + "\n" + process.stderr, encoding="utf-8")
         with LOCK:
             JOBS[job_id].update(state="completed" if process.returncode == 0 else "failed",
-                                error=process.stderr[-3000:] if process.returncode else None,
-                                output=process.stdout[-3000:])
+                                error="训练未完成，请下载日志查看原因。" if process.returncode else None,
+                                log_url=f"/api/jobs/{run_id}/log")
     except Exception as exc:  # noqa: BLE001 - Report subprocess worker failures to job polling.
         with LOCK:
             JOBS[job_id].update(state="failed", error=str(exc))
@@ -221,6 +171,11 @@ class Handler(BaseHTTPRequestHandler):
             session = get_session(path.rsplit("/", 1)[-1])
             self.json(200, {key: value for key, value in session.items() if key != "llm_messages"}) if session else self.json(404, {"error": "会话不存在。"})
         elif path.startswith("/api/jobs/"):
+            log_match = re.fullmatch(r"/api/jobs/([A-Za-z0-9_-]{1,80})/log", path)
+            if log_match:
+                log = RUNTIME / "jobs" / log_match[1] / "logs" / "train.log"
+                self.file(log, True) if log.is_file() and log.resolve().is_relative_to(RUNTIME.resolve()) else self.json(404, {"error": "任务日志不存在。"})
+                return
             with LOCK:
                 job = JOBS.get(path.rsplit("/", 1)[-1])
                 if job:
@@ -231,14 +186,18 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self.json(404, {"error": "任务不存在。"})
         elif path == "/api/artifacts":
-            self.json(200, [{key: row[key] for key in ("id", "label", "filename", "size")}
-                            for row in artifacts()])
+            self.json(200, public_artifacts(STORE, STORE.selection()))
         elif path.startswith("/api/artifacts/"):
-            selected = next((row for row in artifacts() if row["id"] == path.rsplit("/", 1)[-1]), None)
-            self.file(selected["path"], True) if selected else self.json(404, {"error": "文件不存在。"})
+            match = re.fullmatch(r"/api/artifacts/(clean|experiment)/([A-Za-z0-9_-]{1,80})/([A-Za-z0-9_.-]+)", path)
+            selected = None
+            if match:
+                kind, identifier, key = match.groups()
+                selection = Selection(clean_task_id=identifier) if kind == "clean" else Selection(experiment_id=identifier)
+                selected = next((row for row in artifacts(STORE, selection) if row["id"] == key), None)
+            self.file(selected["path"], True) if selected else self.json(404, {"error": "文件不存在或所属版本不可用。"})
         elif path == "/":
             self.file(WEB / "index.html")
-        elif path in ("/styles.css", "/app.js"):
+        elif path in ("/styles.css", "/app.js", "/workspace.js"):
             self.file(WEB / path[1:])
         else:
             self.json(404, {"error": "页面不存在。"})
@@ -280,7 +239,15 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, json.JSONDecodeError):
             self.json(400, {"error": "请求内容不是有效 JSON。"})
             return
-        if path == "/api/sessions":
+        if path == "/api/selection":
+            try:
+                if set(payload) != {"kind", "id"}:
+                    raise VersionError("请选择要切换的版本。")
+                selection = STORE.choose(payload["kind"], payload["id"])
+                self.json(200, selection.to_dict())
+            except (VersionError, TypeError) as exc:
+                self.json(400, {"error": str(exc)})
+        elif path == "/api/sessions":
             session = {"id": uuid.uuid4().hex, "created_at": datetime.now(UTC).isoformat(),
                        "title": "新对话", "messages": []}
             with LOCK:
@@ -301,8 +268,9 @@ class Handler(BaseHTTPRequestHandler):
                        for job in JOBS.values()):
                     self.json(409, {"error": "此会话仍有分析任务在运行。"})
                     return
+                selection = STORE.selection()
                 messages = conversation_history(session)
-                session["messages"].append({"role": "user", "content": prompt.strip()})
+                session["messages"].append({"role": "user", "content": prompt.strip(), "selection": selection.to_dict()})
                 if len(session["messages"]) == 1:
                     session["title"] = prompt.strip()[:28]
                 save_session(session)
@@ -310,17 +278,26 @@ class Handler(BaseHTTPRequestHandler):
                 JOBS[job_id] = {"id": job_id, "state": "running", "kind": "agent",
                                 "session_id": session_id, "stage": "正在调用 Agent 与分析工具",
                                 "started_at": time.time(), "is_clean": False}
-                POOL.submit(do_agent, job_id, session_id, prompt.strip(), messages)
+                POOL.submit(do_agent, job_id, session_id, prompt.strip(), messages, selection)
             self.json(202, {"job_id": job_id})
         elif path == "/api/train":
+            try:
+                if set(payload) != {"clean_task_id"} or not isinstance(payload["clean_task_id"], str):
+                    raise VersionError("请选择训练使用的清洗数据。")
+                source = STORE.clean(payload["clean_task_id"])
+            except VersionError as exc:
+                self.json(400, {"error": str(exc)})
+                return
             with LOCK:
                 if any(job["state"] == "running" and job["kind"] == "train" for job in JOBS.values()):
                     self.json(409, {"error": "模型训练已在运行。"})
                     return
                 job_id = uuid.uuid4().hex
-                JOBS[job_id] = {"id": job_id, "state": "running", "kind": "train",
+                run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
+                JOBS[job_id] = {"id": job_id, "state": "running", "kind": "train", "run_id": run_id,
+                                "clean_task_id": source["task_id"],
                                 "stage": "正在训练六种分析模型", "started_at": time.time()}
-                POOL.submit(do_train, job_id)
+                POOL.submit(do_train, job_id, source["task_id"], run_id)
             self.json(202, {"job_id": job_id})
         else:
             self.json(404, {"error": "接口不存在。"})
