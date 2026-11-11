@@ -1,4 +1,4 @@
-import { Collapse, Descriptions, Empty, Table, Tag, Typography } from 'antd';
+import { Collapse, Descriptions, Table, Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import ScatterPlot from './ScatterPlot';
 import { algorithmName, count, fileSize, num, pct, versionTime } from '../format';
@@ -122,7 +122,11 @@ function AnswerCard({ answer }: { answer: Answer }) {
   </article>;
 }
 
-export default function MessageView({ messages, running }: { messages: SessionMessage[]; running?: string }) {
-  if (!messages.length && !running) return <Empty className="welcome" image={Empty.PRESENTED_IMAGE_SIMPLE} description={<><Typography.Title level={3}>想了解电影评分的哪一面？</Typography.Title><Typography.Paragraph type="secondary">查询评分预测、用户偏好或数据质量，也可以围绕结果继续追问。</Typography.Paragraph></>} />;
+export default function MessageView({ messages, running, onPrompt }: { messages: SessionMessage[]; running?: string; onPrompt?: (prompt: string) => void }) {
+  if (!messages.length && !running) return <section className="welcome">
+    <h2>想了解电影评分的哪一面？</h2>
+    <p>查询评分预测、用户偏好或数据质量，也可以围绕结果继续追问。</p>
+    <div className="prompt-list">{['用户 1 会给电影 1 打高分吗？', '比较 K-Means 与层次聚类的用户群体。', '比较 PCA 与 SVD 的二维降维结果。', '清洗前后的数据质量有什么变化？'].map((prompt) => <button className="suggestion" type="button" key={prompt} onClick={() => onPrompt?.(prompt)}>{prompt}</button>)}</div>
+  </section>;
   return <div className="conversation-inner">{messages.map((message, index) => message.role === 'user' ? <article className="message" key={`${index}-user`}><div className="message-meta">你</div><div className="user-text">{message.content}</div></article> : <AnswerCard key={`${index}-assistant`} answer={message.answer || {}} />)}{running && <div className="running" role="status">{running}</div>}</div>;
 }

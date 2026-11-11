@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { App as AntApp, Button, Drawer, Input, Layout, List, Modal, Space, Tag, Tooltip, Typography } from 'antd';
-import { DeleteOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PlusOutlined, SettingOutlined, SendOutlined } from '@ant-design/icons';
+import { App as AntApp, Button, Drawer, Input, Layout, List, Modal, Space, Tooltip, Typography } from 'antd';
+import { DeleteOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
 import { api, get, post, remove } from './api';
 import { Bootstrap, Job, Session, SessionSummary } from './types';
 import MessageView from './components/MessageView';
 import WorkspacePanel from './components/WorkspacePanel';
-import { when } from './format';
 
 const { Header, Sider, Content } = Layout;
 const prompts = ['用户 1 会给电影 1 打高分吗？', '比较 K-Means 与层次聚类的用户群体。', '比较 PCA 与 SVD 的二维降维结果。', '清洗前后的数据质量有什么变化？'];
@@ -79,31 +78,29 @@ export default function App() {
   const title = session?.title || '新对话';
   const runningText = job?.stage?.startsWith('正在执行 ') ? `正在执行 ${job.stage.slice(5)}…` : job?.stage || '正在分析…';
 
-  return <Layout className="app-shell">
+  return <Layout className={`app-shell${workspaceOpen ? ' workspace-open' : ''}`}>
     <Sider className="history-sider" width={236} theme="light">
       <div className="brand"><span className="brand-mark">M</span><span>MovieLens Agent</span></div>
       <Button block icon={<PlusOutlined />} onClick={newSession} className="new-session">新建对话</Button>
       <Typography.Text type="secondary" className="section-label">历史对话</Typography.Text>
-      <List className="session-list" size="small" dataSource={sessions} locale={{ emptyText: '新建对话后会保存在这里。' }} renderItem={(item) => <List.Item className={item.id === session?.id ? 'session-item active' : 'session-item'} actions={[<Tooltip title="删除对话" key="delete"><Button type="text" danger icon={<DeleteOutlined />} aria-label={`删除对话：${item.title || '新对话'}`} onClick={(event) => { event.stopPropagation(); deleteSession(item); }} /></Tooltip>]} onClick={() => openSession(item.id)}><List.Item.Meta title={item.title || '新对话'} description={`${item.message_count || 0} 条消息 · ${when(item.created_at)}`} /></List.Item>} />
+      <List className="session-list" size="small" dataSource={sessions} locale={{ emptyText: '新建对话后会保存在这里。' }} renderItem={(item) => <List.Item className={item.id === session?.id ? 'session-item active' : 'session-item'} actions={[<Tooltip title="删除对话" key="delete"><Button type="text" danger icon={<DeleteOutlined />} aria-label={`删除对话：${item.title || '新对话'}`} onClick={(event) => { event.stopPropagation(); deleteSession(item); }} /></Tooltip>]} onClick={() => openSession(item.id)}><List.Item.Meta title={item.title || '新对话'} /></List.Item>} />
     </Sider>
     <Layout className="main-layout">
       <Header className="topbar">
         <Button className="mobile-button" type="text" icon={<MenuUnfoldOutlined />} onClick={() => setHistoryOpen(true)} aria-label="打开历史对话" />
         <Typography.Title level={5} ellipsis={{ tooltip: title }}>{title}</Typography.Title>
         <Space>
-          <Tag color={bootstrap?.deepseek_configured ? 'green' : 'orange'}>{bootstrap?.deepseek_configured ? 'Agent 在线' : '待配置 API'}</Tag>
-          <Button type="text" icon={<SettingOutlined />} onClick={() => setWorkspaceOpen(true)}>分析资料</Button>
+          <Button type="text" onClick={() => setWorkspaceOpen((value) => !value)} aria-expanded={workspaceOpen}>分析资料</Button>
         </Space>
       </Header>
       {bootstrap && (bootstrap.version_errors?.length || !bootstrap.deepseek_configured) ? <div className="setup-notice">{[...(bootstrap.version_errors || []), !bootstrap.deepseek_configured ? '请配置 DeepSeek API 后再开始分析。' : ''].filter(Boolean).join(' ')}</div> : null}
-      <Content className="conversation" aria-busy={Boolean(job)}><MessageView messages={session?.messages || []} running={job ? runningText : undefined} /></Content>
+      <Content className="conversation" aria-busy={Boolean(job)}><MessageView messages={session?.messages || []} running={job ? runningText : undefined} onPrompt={sendPrompt} /></Content>
       <div className="composer-wrap"><div className="composer">
         <Input.TextArea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown} placeholder="输入你的分析问题…" autoSize={{ minRows: 2, maxRows: 5 }} maxLength={4000} showCount disabled={Boolean(job) || busy} />
         <div className="composer-footer"><Typography.Text type="secondary">Enter 发送，Shift + Enter 换行</Typography.Text><Button type="primary" icon={<SendOutlined />} onClick={() => sendPrompt()} loading={busy} disabled={!input.trim() || Boolean(job)}>发送</Button></div>
       </div></div>
     </Layout>
-    <aside className="workspace-aside"><WorkspacePanel data={bootstrap} onRefresh={refreshBootstrap} disabled={Boolean(job) || busy} /></aside>
+    <aside className="workspace-aside" aria-label="分析资料"><div className="workspace-header"><Typography.Title level={5}>分析资料</Typography.Title><Button type="text" onClick={() => setWorkspaceOpen(false)}>关闭</Button></div><WorkspacePanel data={bootstrap} onRefresh={refreshBootstrap} disabled={Boolean(job) || busy} /></aside>
     <Drawer title="历史对话" placement="left" open={historyOpen} onClose={() => setHistoryOpen(false)} width={300}><List size="small" dataSource={sessions} locale={{ emptyText: '新建对话后会保存在这里。' }} renderItem={(item) => <List.Item actions={[<Button type="text" danger icon={<DeleteOutlined />} key="delete" onClick={(event) => { event.stopPropagation(); deleteSession(item); }} />]} onClick={() => openSession(item.id)}><List.Item.Meta title={item.title || '新对话'} description={`${item.message_count || 0} 条消息`} /></List.Item>} /></Drawer>
-    <Drawer title="分析资料" placement="right" open={workspaceOpen} onClose={() => setWorkspaceOpen(false)} width={360}><WorkspacePanel data={bootstrap} onRefresh={refreshBootstrap} disabled={Boolean(job) || busy} /></Drawer>
   </Layout>;
 }

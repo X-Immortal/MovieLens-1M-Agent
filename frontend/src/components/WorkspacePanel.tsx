@@ -34,10 +34,9 @@ export default function WorkspacePanel({ data, onRefresh, disabled }: Props) {
     } catch (error) { setStatus(error instanceof Error ? error.message : '训练失败。'); }
     finally { setTraining(false); }
   };
-  const artifactGroups = [
-    { title: '报告', items: (data.artifacts || []).filter((item) => item.filename.endsWith('.json')) },
-    { title: '数据与模型', items: (data.artifacts || []).filter((item) => !item.filename.endsWith('.json')) },
-  ];
+  const reports = (data.artifacts || []).filter((item) => item.filename.endsWith('.json'));
+  const dataFiles = (data.artifacts || []).filter((item) => !item.filename.endsWith('.json'));
+  const downloadList = (items: any[]) => items.length ? <List size="small" dataSource={items} renderItem={(item) => <List.Item actions={[<Button type="link" size="small" icon={<DownloadOutlined />} href={item.url} download key="download">下载</Button>]}><List.Item.Meta title={item.label} description={fileSize(item.size)} /></List.Item>} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="完成清洗或训练后可下载" />;
   return <div className="workspace-panel">
     {notices.length > 0 && <Alert type="warning" showIcon message={notices.join(' ')} />}
     <Card title="版本选择" size="small" className="workspace-card">
@@ -62,8 +61,6 @@ export default function WorkspacePanel({ data, onRefresh, disabled }: Props) {
       ]} />
       <Collapse ghost items={[{ key: 'ids', label: '查看完整版本编号', children: <pre>{JSON.stringify(data.selection, null, 2)}</pre> }]} />
     </Card>
-    <Card title="可下载资料" size="small" className="workspace-card">
-      {artifactGroups.map((group) => <div key={group.title}><Typography.Text strong>{group.title}</Typography.Text>{group.items.length ? <List size="small" dataSource={group.items} renderItem={(item) => <List.Item actions={[<Button type="link" size="small" icon={<DownloadOutlined />} href={item.url} download>下载</Button>]}><List.Item.Meta title={item.label} description={fileSize(item.size)} /></List.Item>} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="完成清洗或训练后可下载" />}</div>)}
-    </Card>
+    <Card title="报告下载" size="small" className="workspace-card">{downloadList(reports)}<Collapse ghost items={[{ key: 'data-files', label: '数据文件', children: downloadList(dataFiles) }]} /></Card>
   </div>;
 }
