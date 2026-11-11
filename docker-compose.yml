@@ -9,6 +9,7 @@ services:
     environment:
       DATA_DIR: /data/ml-1m
       RUNTIME_DIR: /runtime
+      WEB_DIR: /frontend-dist
       PYTHONUNBUFFERED: "1"
     ports:
       - "8501:8501"

@@ -21,7 +21,9 @@ from agent import MovieLensAgent, conversation_history
 from versions import RUNTIME, STORE, Selection, VersionError
 from workspace import artifacts, overview, public_artifacts
 
-WEB = Path(__file__).parent / "web"
+WEB = Path(os.environ.get("WEB_DIR", str(Path(__file__).parent / "web")))
+if not WEB.is_dir():
+    WEB = Path(__file__).parent / "web"
 SESSIONS = RUNTIME / "sessions"
 SESSIONS.mkdir(parents=True, exist_ok=True)
 POOL = ThreadPoolExecutor(max_workers=3)
@@ -195,12 +197,16 @@ class Handler(BaseHTTPRequestHandler):
                 selection = Selection(clean_task_id=identifier) if kind == "clean" else Selection(experiment_id=identifier)
                 selected = next((row for row in artifacts(STORE, selection) if row["id"] == key), None)
             self.file(selected["path"], True) if selected else self.json(404, {"error": "文件不存在或所属版本不可用。"})
-        elif path == "/":
-            self.file(WEB / "index.html")
-        elif path in ("/styles.css", "/app.js", "/workspace.js"):
-            self.file(WEB / path[1:])
         else:
-            self.json(404, {"error": "页面不存在。"})
+            relative = path.lstrip("/") or "index.html"
+            candidate = (WEB / relative).resolve()
+            root = WEB.resolve()
+            if candidate.is_file() and candidate.is_relative_to(root):
+                self.file(candidate)
+            elif (WEB / "index.html").is_file():
+                self.file(WEB / "index.html")
+            else:
+                self.json(404, {"error": "页面不存在。"})
 
     def do_DELETE(self) -> None:
         match = re.fullmatch(r"/api/sessions/([0-9a-f]{32})", urlsplit(self.path).path)

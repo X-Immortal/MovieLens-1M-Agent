@@ -1,0 +1,11 @@
+.git
+.gitignore
+.idea
+.ruff_cache
+.venv
+__pycache__
+runtime
+ml-1m
+frontend/node_modules
+frontend/dist
+*.pyc

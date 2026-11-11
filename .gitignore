@@ -4,6 +4,8 @@
 /runtime/
 /ml-1m/
 /dist/
+frontend/dist/
+node_modules/
 __pycache__/
 *.py[cod]
 .pytest_cache/

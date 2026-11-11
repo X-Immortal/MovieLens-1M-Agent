@@ -1,0 +1,128 @@
+import { Collapse, Descriptions, Empty, Table, Tag, Typography } from 'antd';
+import type { ReactNode } from 'react';
+import ScatterPlot from './ScatterPlot';
+import { algorithmName, count, fileSize, num, pct, versionTime } from '../format';
+import { Answer, SessionMessage } from '../types';
+
+const { Paragraph, Text } = Typography;
+
+const columns = (titles: string[]) => titles.map((title, index) => ({ title, dataIndex: `c${index}`, key: `c${index}`, render: (value: unknown) => value ?? '—' }));
+const table = (titles: string[], rows: any[][], key: string) => <Table className="compact-table" size="small" pagination={false} rowKey={(_, index) => `${key}-${index}`} columns={columns(titles)} dataSource={rows.map((row) => Object.fromEntries(row.map((value, index) => [`c${index}`, value])))} />;
+
+function prose(text?: string) {
+  if (!text?.trim()) return null;
+  const blocks: ReactNode[] = [];
+  let paragraph: string[] = [];
+  let list: string[] = [];
+  const flushParagraph = () => { if (paragraph.length) blocks.push(<Paragraph key={`p-${blocks.length}`}>{paragraph.map((line, index) => <span key={index}>{index > 0 && <br />}{line}</span>)}</Paragraph>); paragraph = []; };
+  const flushList = () => { if (list.length) blocks.push(<ul key={`l-${blocks.length}`}>{list.map((line) => <li key={line}>{line}</li>)}</ul>); list = []; };
+  for (const line of text.trim().split('\n')) {
+    if (!line.trim()) { flushParagraph(); flushList(); }
+    else if (/^\s*[-•]\s+/.test(line)) { flushParagraph(); list.push(line.replace(/^\s*[-•]\s+/, '')); }
+    else { flushList(); paragraph.push(line); }
+  }
+  flushParagraph(); flushList();
+  return <div className="answer-prose">{blocks}</div>;
+}
+
+function resultGroups(answer: Answer) {
+  const groups = new Map<string, { task: string; results: any[] }>();
+  for (const item of answer.results || []) {
+    const task = item.task || answer.task;
+    const selected = item.selected_users?.map((row: any) => row.UserID) || (item.UserID ? [item.UserID] : []);
+    const key = [task, JSON.stringify(selected), item.MovieID || '', item.components || ''].join(':');
+    if (!groups.has(key)) groups.set(key, { task, results: [] });
+    groups.get(key)!.results.push(item);
+  }
+  return [...groups.values()];
+}
+
+function QualityResult({ report }: { report: any }) {
+  const quality = report.quality || {};
+  if (!quality.before || !quality.after) return <RawDetails data={report} />;
+  const labels: Record<string, string> = { Accurate: '准确性', Complete: '完整性', Unique: '唯一性', 'Up-to-date': '时效性', Consistent: '一致性' };
+  const tables: Record<string, string> = { users: '用户', movies: '电影', ratings: '评分' };
+  return <>
+    <Typography.Title level={5}>清洗前后质量评分</Typography.Title>
+    {table(['维度', '清洗前', '清洗后', '变化'], Object.keys(quality.before).map((key) => [labels[key] || key, num(quality.before[key], 2), num(quality.after[key], 2), `${quality.after[key] - quality.before[key] >= 0 ? '+' : ''}${num(quality.after[key] - quality.before[key], 2)}`]), 'quality-score')}
+    <Typography.Title level={5}>数据处置</Typography.Title>
+    {table(['数据', '清洗前', '清洗后', '修复', '去重', '冲突隔离', '无效隔离'], Object.entries(report.cleaning || {}).map(([name, row]: [string, any]) => [tables[name] || name, quality.summaries?.before?.[name]?.total, row.cleaned, row.repaired, row.duplicates, row.conflicts, row.rejected]), 'cleaning-actions')}
+    <Text type="secondary">修复计数属于保留记录；去重和隔离表示移除记录，隔离数据未被修复。</Text>
+  </>;
+}
+
+function ClassificationResult({ results }: { results: any[] }) {
+  const first = results[0];
+  if (first.positive_probability === undefined) return <><Typography.Title level={5}>分类模型测试集指标</Typography.Title>{table(['模型', 'Precision', 'Recall', 'F1', 'ROC-AUC'], results.map((item) => { const metrics = item.test_metrics || item.test || {}; return [algorithmName(item.tool), num(metrics.precision), num(metrics.recall), num(metrics.f1), num(metrics.roc_auc)]; }), 'classification-metrics')}</>;
+  return <>
+    <Typography.Title level={5}>高分预测</Typography.Title>
+    <Descriptions size="small" column={2} items={[{ key: 'movie', label: '电影', children: first.movie_title }, { key: 'user', label: '用户 / 电影', children: `${first.UserID} / ${first.MovieID}` }]} />
+    {table(['模型', '高分概率', '阈值', '预测结果'], results.map((item) => [algorithmName(item.tool), pct(item.positive_probability), pct(item.threshold), item.predicted_high_rating ? '高分' : '非高分']), 'classification-predict')}
+    <Text type="secondary">高分指评分 ≥ 4。{first.target_pair_in_training ? '该组合曾在训练期出现，本次估计已扣除其历史评分。' : ''}</Text>
+    {[...new Set(results.map((item) => item.history_warning).filter(Boolean))].map((warning) => <Typography.Paragraph type="warning" key={warning}>{warning}</Typography.Paragraph>)}
+  </>;
+}
+
+function ClusteringResult({ results }: { results: any[] }) {
+  const first = results[0];
+  return <>
+    <Typography.Title level={5}>用户群体</Typography.Title>
+    {table(['算法', '群体数', '轮廓系数', ...(first.UserID ? [`用户 ${first.UserID} 的群体`] : [])], results.map((item) => [algorithmName(item.tool), item.n_clusters, num(item.silhouette, 5), ...(first.UserID ? [item.cluster] : [])]), 'clustering')}
+    {first.selected_users && table(['用户', ...results.map((item) => algorithmName(item.tool))], first.selected_users.map((row: any) => [row.UserID, ...results.map((item) => item.selected_users?.find((user: any) => user.UserID === row.UserID)?.cluster)]), 'selected-clusters')}
+    <Text type="secondary">基于 {count(first.users)} 名用户的训练期偏好画像。</Text>
+    {[...new Set(results.map((item) => item.history_warning).filter(Boolean))].map((warning) => <Typography.Paragraph type="warning" key={warning}>{warning}</Typography.Paragraph>)}
+  </>;
+}
+
+function ReductionResult({ results }: { results: any[] }) {
+  const first = results[0];
+  return <>
+    <Typography.Title level={5}>降维结果</Typography.Title>
+    <Text type="secondary">{first.original_dimensions} 维压缩到 {first.components} 维，覆盖 {count(first.coordinate_count)} 名用户。</Text>
+    {table(['方法', '方差保留', '重构误差'], results.map((item) => [algorithmName(item.tool), pct(item.explained_variance_ratio_sum), num(item.reconstruction_mse, 5)]), 'reduction-metrics')}
+    {results.filter((item) => item.retention_threshold !== undefined).map((item) => <Paragraph type={item.retention_met ? undefined : 'warning'} key={item.tool}>{algorithmName(item.tool)}{item.retention_met ? '达到' : '未达到'}要求的 {pct(item.retention_threshold)} 方差保留比例。</Paragraph>)}
+    <div className="plot-grid">{results.map((item) => <ScatterPlot key={item.tool} title={algorithmName(item.tool)} experimentId={item.experiment_id} rows={item.coordinates_sample} />)}</div>
+    {results.some((item) => item.selected_users) && table(['方法', '用户', '坐标 1', '坐标 2'], results.flatMap((item) => (item.selected_users || []).map((row: any) => [algorithmName(item.tool), row.UserID, num(row.component_1), num(row.component_2)])), 'selected-coordinates')}
+  </>;
+}
+
+function HistoryResult({ results }: { results: any[] }) {
+  return <><Typography.Title level={5}>实验记录</Typography.Title>{table(['实验', '维数', '逻辑回归 F1', 'K-Means 轮廓系数'], results.map((item) => [versionTime(item.experiment_id), item.components, num(item.logistic_test_f1), num(item.kmeans_silhouette, 5)]), 'history')}</>;
+}
+
+function RawDetails({ data }: { data: unknown }) { return <Collapse items={[{ key: 'raw', label: '查看原始结果', children: <pre>{JSON.stringify(data, null, 2)}</pre> }]} />; }
+
+function Evidence({ answer }: { answer: Answer }) {
+  const first = answer.results?.[0];
+  if (!first && !answer.tool_calls?.length) return null;
+  const contexts = [...new Map((answer.results || []).filter((item: any) => item.boundaries).map((item: any) => [[item.data_version, item.rule_version, item.boundaries.T1, item.boundaries.T2].join(':'), item])).values()];
+  return <Collapse className="evidence" items={[{ key: 'evidence', label: '分析依据', children: <>
+    {contexts.map((item: any) => <Descriptions key={item.data_version} size="small" column={1} title="时间切分与规则" items={[{ key: 'rule', label: '规则', children: item.rule_version }, { key: 't1', label: 'T1', children: item.boundaries.T1 }, { key: 't2', label: 'T2', children: item.boundaries.T2 }, { key: 'split', label: '训练 / 验证 / 测试', children: [item.split_counts?.train ?? item.time_split?.after?.train, item.split_counts?.validation ?? item.time_split?.after?.validation, item.split_counts?.test ?? item.time_split?.after?.test].map(count).join(' / ') }]} />)}
+    {answer.experiment_id && <Tag color="blue">实验版本：{versionTime(answer.experiment_id)}</Tag>}
+    {answer.data_version && <Tag>数据版本：{answer.data_version}</Tag>}
+    {answer.tool_calls?.length ? <Collapse items={[{ key: 'calls', label: `工具调用（${answer.tool_calls.length}）`, children: <pre>{JSON.stringify(answer.tool_calls, null, 2)}</pre> }]} /> : null}
+  </> }]} />;
+}
+
+function AnswerCard({ answer }: { answer: Answer }) {
+  const groups = resultGroups(answer);
+  return <article className="message assistant-message">
+    <div className="message-meta"><span>MovieLens Agent</span>{answer.experiment_id && <Tag>{versionTime(answer.experiment_id)}</Tag>}{answer.status === 'partial' && <Tag color="orange">部分完成</Tag>}{answer.status === 'failed' && <Tag color="red">分析未完成</Tag>}</div>
+    {answer.error && <Typography.Paragraph type="danger">{answer.error}</Typography.Paragraph>}
+    {prose(answer.summary)}{prose(answer.explanation)}
+    {groups.map(({ task, results }, index) => <section className="result-section" key={`${task}-${index}`}>
+      {task === 'quality' && results.map((report, i) => <QualityResult key={i} report={report} />)}
+      {task === 'classification' && <ClassificationResult results={results} />}
+      {task === 'clustering' && <ClusteringResult results={results} />}
+      {task === 'reduction' && <ReductionResult results={results} />}
+      {task === 'history' && <HistoryResult results={results.flatMap((item) => item.experiments || [item])} />}
+      {!['quality', 'classification', 'clustering', 'reduction', 'history'].includes(task) && <RawDetails data={results} />}
+    </section>)}
+    <Evidence answer={answer} />
+  </article>;
+}
+
+export default function MessageView({ messages, running }: { messages: SessionMessage[]; running?: string }) {
+  if (!messages.length && !running) return <Empty className="welcome" image={Empty.PRESENTED_IMAGE_SIMPLE} description={<><Typography.Title level={3}>想了解电影评分的哪一面？</Typography.Title><Typography.Paragraph type="secondary">查询评分预测、用户偏好或数据质量，也可以围绕结果继续追问。</Typography.Paragraph></>} />;
+  return <div className="conversation-inner">{messages.map((message, index) => message.role === 'user' ? <article className="message" key={`${index}-user`}><div className="message-meta">你</div><div className="user-text">{message.content}</div></article> : <AnswerCard key={`${index}-assistant`} answer={message.answer || {}} />)}{running && <div className="running" role="status">{running}</div>}</div>;
+}

@@ -27,6 +27,16 @@ python3 scripts/init_data.py
 
 修改 API 配置后执行 `docker compose up -d --force-recreate`。使用 `docker compose down` 停止服务。源码和原始数据只读挂载，生成结果保存在 `runtime/`。API 未配置或不可用时，自然语言请求返回错误，已保存的对话与报告仍可查看。
 
+前端使用 React + TypeScript、Vite、Ant Design、ECharts 和 Axios。需要单独调试页面时，在项目根目录启动后端，再执行：
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Vite 开发服务器会把 `/api` 和 `/health` 请求转发到 `localhost:8501`。正式页面由 Docker 构建阶段执行 `npm run build`，镜像启动时通过 `WEB_DIR=/frontend-dist` 提供构建产物。
+
 ## 使用方式
 
 | 任务 | 示例问题 | 主要结果 |
@@ -107,7 +117,11 @@ docker compose run --rm --no-deps movielens-agent python3 /app/ml_experiment.py 
 | `app/ml_tools.py`、`app/agent.py` | 工具参数校验、保存结果查询和 LLM 工具调用循环 |
 | `app/workspace.py` | 版本摘要和固定版本的下载资源 |
 | `app/web_server.py` | HTTP、会话和后台任务调度 |
-| `app/web/workspace.js` | 版本选择、训练进度和报告下载交互 |
+| `frontend/src/App.tsx` | 页面布局、会话流程和消息提交 |
+| `frontend/src/components/MessageView.tsx` | Agent 回答、算法结果和分析依据展示 |
+| `frontend/src/components/WorkspacePanel.tsx` | 版本选择、训练进度和报告下载 |
+| `frontend/src/components/ScatterPlot.tsx` | ECharts 降维散点图与 PNG 下载 |
+| `frontend/src/api.ts` | Axios API 请求封装 |
 | `app/migrate_runtime.py` | 旧运行目录迁移 |
 
 ## 验证与提交

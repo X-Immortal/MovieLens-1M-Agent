@@ -1,3 +1,11 @@
+FROM node:22-alpine AS frontend
+
+WORKDIR /frontend
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend ./
+RUN npm run build
+
 FROM bde2020/hadoop-base:2.0.0-hadoop3.2.1-java8 AS hadoop
 
 FROM python:3.11-slim
@@ -9,6 +17,7 @@ RUN apt-get update \
 COPY --from=hadoop /opt/hadoop-3.2.1 /opt/hadoop-3.2.1
 COPY --from=hadoop /etc/hadoop /etc/hadoop
 COPY --from=hadoop /usr/lib/jvm/java-8-openjdk-amd64 /usr/lib/jvm/java-8-openjdk-amd64
+COPY --from=frontend /frontend/dist /frontend-dist
 
 COPY requirements.txt /tmp/requirements.txt
 RUN python -m pip install --no-cache-dir -r /tmp/requirements.txt
