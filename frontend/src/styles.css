@@ -35,7 +35,8 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .session-list .ant-list-item-meta-title { margin: 0; overflow: hidden; color: var(--muted); font-size: 13px; font-weight: 400; line-height: 44px; text-overflow: ellipsis; white-space: nowrap; }
 .session-list .session-item.active .ant-list-item-meta-title { color: #204c68; font-weight: 600; }
 .session-list .ant-list-item-action { position: absolute; top: 0; right: 2px; margin-left: 0 !important; opacity: 0; transition: opacity .15s ease; }
-.session-list .ant-list-item:hover .ant-list-item-action, .session-list .ant-list-item:focus-within .ant-list-item-action, .session-list .session-item.active .ant-list-item-action { opacity: 1; }
+.session-list .ant-list-item:hover .ant-list-item-meta, .session-list .ant-list-item:focus-within .ant-list-item-meta { padding-right: 36px; }
+.session-list .ant-list-item:hover .ant-list-item-action, .session-list .ant-list-item:focus-within .ant-list-item-action { opacity: 1; }
 .session-list .ant-list-item-action > li { padding: 0; }
 .session-list .ant-list-item-action .ant-btn { width: 32px; height: 44px; padding: 0; color: var(--muted); }
 .session-list .ant-list-item-action .ant-btn:hover { color: #a13932; background: #f8eae8; }
