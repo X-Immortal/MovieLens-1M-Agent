@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { App as AntApp, Button, Drawer, Input, Layout, List, Modal, Space, Tooltip, Typography } from 'antd';
-import { DeleteOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
+import { App as AntApp, Button, Drawer, Input, Layout, List, Modal, Tooltip, Typography } from 'antd';
+import { DeleteOutlined, FolderOpenOutlined, MenuUnfoldOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
 import { api, get, post, remove } from './api';
 import { Bootstrap, Job, Session, SessionSummary } from './types';
 import MessageView from './components/MessageView';
@@ -89,15 +89,13 @@ export default function App() {
       <Header className="topbar">
         <Button className="mobile-button" type="text" icon={<MenuUnfoldOutlined />} onClick={() => setHistoryOpen(true)} aria-label="打开历史对话" />
         <Typography.Title level={5} ellipsis={{ tooltip: title }}>{title}</Typography.Title>
-        <Space>
-          <Button type="text" onClick={() => setWorkspaceOpen((value) => !value)} aria-expanded={workspaceOpen}>分析资料</Button>
-        </Space>
+        <Button className="analysis-button" type="default" icon={<FolderOpenOutlined />} onClick={() => setWorkspaceOpen((value) => !value)} aria-expanded={workspaceOpen}>分析资料</Button>
       </Header>
       {bootstrap && (bootstrap.version_errors?.length || !bootstrap.deepseek_configured) ? <div className="setup-notice">{[...(bootstrap.version_errors || []), !bootstrap.deepseek_configured ? '请配置 DeepSeek API 后再开始分析。' : ''].filter(Boolean).join(' ')}</div> : null}
       <Content className="conversation" aria-busy={Boolean(job)}><MessageView messages={session?.messages || []} running={job ? runningText : undefined} onPrompt={sendPrompt} /></Content>
       <div className="composer-wrap"><div className="composer">
         <Input.TextArea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown} placeholder="输入你的分析问题…" autoSize={{ minRows: 2, maxRows: 5 }} maxLength={4000} disabled={Boolean(job) || busy} />
-        <div className="composer-footer"><div className="composer-hint"><Typography.Text type="secondary">Enter 发送，Shift + Enter 换行</Typography.Text><span className="composer-count">{input.length} / 4000</span></div><Button type="primary" icon={<SendOutlined />} onClick={() => sendPrompt()} loading={busy} disabled={!input.trim() || Boolean(job)}>发送</Button></div>
+        <div className="composer-footer"><Button type="primary" shape="circle" aria-label="发送" title="发送" icon={<SendOutlined />} onClick={() => sendPrompt()} loading={busy} disabled={!input.trim() || Boolean(job)} /></div>
       </div></div>
     </Layout>
     <aside className="workspace-aside" aria-label="分析资料"><div className="workspace-header"><Typography.Title level={5}>分析资料</Typography.Title><Button type="text" onClick={() => setWorkspaceOpen(false)}>关闭</Button></div><WorkspacePanel data={bootstrap} onRefresh={refreshBootstrap} disabled={Boolean(job) || busy} /></aside>
