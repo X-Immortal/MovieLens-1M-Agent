@@ -19,14 +19,14 @@
 
 | 实体/关系 | 说明 | 来源 |
 | --- | --- | --- |
-| 用户 | 性别、年龄段、职业、邮编；K-Means/层次聚类归属；PCA/SVD 坐标（派生） | `users.dat` + 迭代二 `tables/*.csv` |
+| 用户 | 性别、年龄段、职业、邮编；训练期评分均值与次数、类型偏好、K-Means/层次聚类归属、PCA/SVD 坐标（派生） | `users.dat` + 迭代二 `tables/*.csv` |
 | 电影 | 标题、年份、类型 | `movies.dat` |
 | 类型 | 18 个电影类型 | `movies.dat` |
 | 评分关系 | 用户→电影，含评分与时间戳 | `ratings.dat`（训练期） |
 | 类型关系 | 电影→类型 | `movies.dat` |
 | 相似关系 | 电影→电影，高分共评 Jaccard 权重与支撑数（派生） | 训练期评分 |
 
-当前规模：10,071 个实体、1,050,039 条关系（评分 989,404、类型 6,503、相似 54,132）。
+当前规模：10,071 个实体、1,095,873 条关系（评分 989,404、类型 6,503、相似 99,966）。
 
 **校验**（`report.json` 的 `validation.checks`）：实体编号唯一；评分时间不晚于 T1；评分端点均存在；电影类型覆盖 100%；相似边对称；实验来源与清洗版本一致。六项全部通过后，三个任务才可运行；版本不一致时工具返回明确错误。
 
@@ -41,7 +41,7 @@
 - 权重为 Jaccard：`w(i,j) = |U_i ∩ U_j| / |U_i ∪ U_j|`；
 - 每部电影保留权重最高的 20 个邻居，再对称化。
 
-投影含 3,035 个节点、27,066 条边；未达到支撑数的 239 部无训练记录电影不进入投影（图谱中仍保留实体，状态中单独报告）。
+投影含 3,092 个节点、49,983 条无向边（双向存储 99,966 条）；未达到支撑数或无训练记录的 849 部电影（239 部无训练期评分 + 610 部共评支撑不足 5 次）不进入投影，但仍保留在知识图谱实体中。
 
 ## 4 任务算法
 
@@ -74,16 +74,16 @@
 
 | 指标 | 结果 |
 | --- | --- |
-| 图谱规模 | 10,071 实体 / 1,050,039 关系；校验 6/6 通过 |
-| 投影 | 3,035 节点 / 27,066 条边 |
-| K-Means（8 社区） | 模块度 0.381，轮廓系数 0.456，最大社区 84.7% |
-| Ward 层次（8 社区） | 模块度 0.421，轮廓系数 0.418，最大社区 79.7% |
-| Louvain | 模块度 0.649，12 个社区 |
-| PageRank | 81 轮收敛，残差 8.7×10⁻¹¹，耗时 0.019 s |
-| 随机游走（起点 Matrix） | 89 轮收敛，耗时 0.018 s；Matrix 关联度 0.165 |
-| 推荐示例（用户 1） | UUCF 首选 Matrix（9 个邻居）；IICF 首选 Seven Samurai |
+| 图谱规模 | 10,071 实体 / 1,095,873 关系；校验 6/6 通过 |
+| 投影 | 3,092 节点 / 49,983 条无向边 |
+| K-Means（8 社区） | 模块度 0.390，轮廓系数 0.375，最大社区 78.6% |
+| Ward 层次（8 社区） | 模块度 0.417，轮廓系数 0.330，最大社区 73.2% |
+| Louvain | 模块度 0.595，7 个社区 |
+| PageRank | 70 轮收敛，残差 8.2×10⁻¹¹，耗时 0.032 s |
+| 随机游走（起点 Matrix） | 80 轮收敛，耗时 0.030 s；Matrix 关联度 0.158 |
+| 推荐示例与离线评估（用户 1） | UUCF 首选 Matrix（9 个邻居评分），验证 MAE 0.858 / 测试 MAE 0.874；IICF 首选 Midaq Alley，验证 MAE 0.766 / 测试 MAE 0.779 |
 
-PageRank 前五：Ferris Bueller's Day Off、Mr. Mom、Hocus Pocus、Matrix、Almost Famous。TSPR（Comedy）前五：Mr. Mom、Hocus Pocus、Ferris Bueller's Day Off、Home Alone 2、Encino Man。随机游走从 Matrix 出发的前五：Matrix、Star Wars V、Raiders of the Lost Ark、Terminator、Star Wars IV。两种链接分析只在 Matrix 上重合，说明“重要”取决于定义。
+PageRank 前五：Léon / Amélie、Raiders of the Lost Ark、Star Wars V、Die Hard、Fargo。TSPR（Comedy）前五：Hocus Pocus（全局第 12，上升 11 位）、Ferris Bueller's Day Off（+15 位）、Weird Science（+47 位）、Groundhog Day（+19 位）、Mr. Mom（+53 位）。随机游走从 Matrix 出发的前五：Matrix、Star Wars V、Star Wars IV、Terminator、Raiders of the Lost Ark。全局 PageRank 与带重启随机游走在星战五部曲与夺宝奇兵上重合，而主题与起点会显著改变具体排序，说明“重要”取决于图谱权重与重启定义。
 
 ## 6 Agent 工具与前端
 

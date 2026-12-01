@@ -11,13 +11,13 @@
     },
     "counts": {
       "nodes": 10071,
-      "edges": 1050039,
+      "edges": 1095873,
       "users": 6112,
       "movies": 3941,
       "genres": 18,
       "ratings": 989404,
       "movie_genre_edges": 6503,
-      "similarity_edges": 54132,
+      "similarity_edges": 99966,
       "train_ratings": 989404,
       "validation_ratings": 5437,
       "test_ratings": 5368,
@@ -30,8 +30,8 @@
     "validation_ok": true
   },
   "projection": {
-    "nodes": 3035,
-    "edges": 27066,
+    "nodes": 3092,
+    "edges": 49983,
     "high_rating": 4,
     "min_support": 5,
     "top_k": 20
@@ -39,55 +39,55 @@
   "mining": {
     "kmeans": {
       "communities": 8,
-      "modularity": 0.3808,
-      "silhouette": 0.456,
-      "largest_share": 0.8465
+      "modularity": 0.3904,
+      "silhouette": 0.3753,
+      "largest_share": 0.7856
     },
     "hierarchical": {
       "communities": 8,
-      "modularity": 0.4206,
-      "silhouette": 0.4183,
-      "largest_share": 0.7967
+      "modularity": 0.4171,
+      "silhouette": 0.3303,
+      "largest_share": 0.7322
     },
     "louvain": {
-      "communities": 12,
-      "modularity": 0.6491
+      "communities": 7,
+      "modularity": 0.5947
     }
   },
   "link": {
     "pagerank": {
-      "iterations": 81,
-      "residual": 8.7e-11,
-      "seconds": 0.019,
+      "iterations": 70,
+      "residual": 8.21e-11,
+      "seconds": 0.032,
       "top5": [
-        "Ferris Bueller's Day Off (1986)",
-        "Mr. Mom (1983)",
-        "Hocus Pocus (1993)",
-        "Matrix, The (1999)",
-        "Almost Famous (2000)"
+        "Léon / Amélie (1994)",
+        "Raiders of the Lost Ark (1981)",
+        "Star Wars: Episode V - The Empire Strikes Back (1980)",
+        "Die Hard (1988)",
+        "Fargo (1996)"
       ]
     },
     "random_walk": {
       "seed": "Matrix, The (1999)",
-      "iterations": 89,
-      "seconds": 0.018,
+      "iterations": 80,
+      "seconds": 0.03,
       "top5": [
         "Matrix, The (1999)",
-        "Star Wars: Episode V",
-        "Raiders of the Lost Ark",
-        "Terminator, The",
-        "Star Wars: Episode IV"
+        "Star Wars: Episode V - The Empire Strikes Back (1980)",
+        "Star Wars: Episode IV - A New Hope (1977)",
+        "Terminator, The (1984)",
+        "Raiders of the Lost Ark (1981)"
       ]
     },
     "tspr_comedy": {
-      "iterations": 80,
-      "seconds": 0.02,
+      "iterations": 75,
+      "seconds": 0.038,
       "top5": [
-        "Mr. Mom (1983)",
         "Hocus Pocus (1993)",
         "Ferris Bueller's Day Off (1986)",
-        "Home Alone 2 (1992)",
-        "Encino Man (1992)"
+        "Weird Science (1985)",
+        "Groundhog Day (1993)",
+        "Mr. Mom (1983)"
       ]
     }
   },
@@ -95,10 +95,47 @@
     "user_id": 1,
     "uucf_top1": "Matrix, The (1999)",
     "uucf_neighbors": 9,
-    "iicf_top1": "Seven Samurai (1954)"
+    "uucf_evaluation": {
+      "validation": {
+        "samples": 5437,
+        "matched": 3016,
+        "coverage": 0.5547,
+        "mae": 0.8584,
+        "rmse": 1.1259,
+        "high_rating_f1": 0.6477
+      },
+      "test": {
+        "samples": 5368,
+        "matched": 3038,
+        "coverage": 0.5659,
+        "mae": 0.8744,
+        "rmse": 1.1687,
+        "high_rating_f1": 0.6759
+      }
+    },
+    "iicf_top1": "Midaq Alley (Callej\ufffdn de los milagros, El) (1995)",
+    "iicf_evaluation": {
+      "validation": {
+        "samples": 5437,
+        "matched": 5427,
+        "coverage": 0.9982,
+        "mae": 0.7655,
+        "rmse": 0.9801,
+        "high_rating_f1": 0.5631
+      },
+      "test": {
+        "samples": 5368,
+        "matched": 5226,
+        "coverage": 0.9735,
+        "mae": 0.7793,
+        "rmse": 1.028,
+        "high_rating_f1": 0.6097
+      }
+    }
   },
   "tests": {
-    "iteration3": 15,
+    "iteration3": 23,
+    "all_suites": 63,
     "result": "OK"
   }
 }
