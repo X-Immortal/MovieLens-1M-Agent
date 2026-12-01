@@ -343,7 +343,13 @@ def execute_tool(name: str, arguments: dict, *, selection: Selection | None = No
         status = "completed" if result.get("available", True) else "unavailable"
         current = active_graph()
         if current is not None and name != "graph_status":
-            result = {**result, "graph_basis": graph_summary(current[0])}
+            basis = graph_summary(current[0])
+            result = {
+                **result,
+                "graph_basis": basis,
+                "experiment_id": basis["source"]["experiment_id"],
+                "data_version": basis["source"]["cleaned_data_version"],
+            }
         return {"status": status, **result, "tool": name, "task": KG_TOOL_TASKS[name]}
     if selection is not None and name in TOOLS and selection.experiment_id is None:
         raise ToolError("尚未选择分析实验，请先训练或选择已有实验。")

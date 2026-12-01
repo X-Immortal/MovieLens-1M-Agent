@@ -21,8 +21,8 @@ from sklearn.decomposition import TruncatedSVD
 from sklearn.metrics import silhouette_score
 from sklearn.preprocessing import normalize
 
-from kg import GraphError, active_graph, graph_summary
-from versions import STORE
+from kg import GraphError, _clean_frames, active_graph, graph_summary
+from versions import STORE, read_json, write_json
 
 
 class ToolError(ValueError):
@@ -58,15 +58,44 @@ def _data(graph_id: str, directory: str) -> dict:
     item_raters: dict[int, dict[int, float]] = {}
     for movie, frame in ratings.groupby("MovieID"):
         item_raters[int(movie)] = dict(zip(frame.UserID.astype(int), frame.Rating.astype(float)))
+    similar_weights = {(int(row.MovieID), int(row.NeighborID)): float(row.Weight)
+                       for row in similar.itertuples(index=False)}
+
+    sparse_pack = None
+    rating_values = set(ratings.Rating.dropna().astype(int).unique()) if not ratings.empty else set()
+    if rating_values and rating_values <= {1, 2, 3, 4, 5}:
+        user_ids = sorted(user_items)
+        movie_ids = sorted(item_raters)
+        u_pos = {user: idx for idx, user in enumerate(user_ids)}
+        m_pos = {movie: idx for idx, movie in enumerate(movie_ids)}
+        rows = ratings.UserID.astype(int).map(u_pos).to_numpy()
+        cols = ratings.MovieID.astype(int).map(m_pos).to_numpy()
+        vals = ratings.Rating.astype(int).to_numpy()
+        shape = (len(user_ids), len(movie_ids))
+        r_bin = sparse.csr_matrix((np.ones(len(vals), dtype=np.int32), (rows, cols)), shape=shape)
+        r_lvl = {v: sparse.csr_matrix(((vals == v).astype(np.float32), (rows, cols)), shape=shape) for v in range(1, 6)}
+        sparse_pack = {
+            "user_ids": np.array(user_ids, dtype=np.int64),
+            "movie_ids": np.array(movie_ids, dtype=np.int64),
+            "u_pos": u_pos,
+            "m_pos": m_pos,
+            "r_bin": r_bin,
+            "r_bin_T": r_bin.T.tocsr(),
+            "r_lvl": r_lvl,
+            "r_lvl_T": {v: mat.T.tocsr() for v, mat in r_lvl.items()},
+        }
     return {
         "users": users,
+        "known_users": set(users.UserID.dropna().astype(int)),
         "movies": movies,
         "ratings": ratings,
         "movie_genres": movie_genres,
         "similar": similar,
+        "similar_weights": similar_weights,
         "user_items": user_items,
         "item_raters": item_raters,
         "popularity": ratings.groupby("MovieID").size().to_dict(),
+        "sparse": sparse_pack,
     }
 
 
@@ -90,11 +119,221 @@ def _excluded(movie: int, genres: dict[int, list[str]], excluded: set[str]) -> b
     return bool(excluded) and bool(set(genres.get(movie, [])) & excluded)
 
 
+def _resolve_genres(available: set[str], raw_genres: list[str] | None) -> set[str]:
+    lookup = {genre.lower(): genre for genre in available}
+    resolved: set[str] = set()
+    unknown: list[str] = []
+    for item in raw_genres or []:
+        text = str(item).strip()
+        match = lookup.get(text.lower())
+        if match is None:
+            unknown.append(text)
+        else:
+            resolved.add(match)
+    if unknown:
+        raise ToolError(f"未知类型：{', '.join(sorted(unknown))}。")
+    return resolved
+
+
+def _resolve_topic(available: set[str], topic: str) -> str:
+    lookup = {genre.lower(): genre for genre in available}
+    match = lookup.get(topic.strip().lower())
+    if match is None:
+        raise ToolError(f"未知主题类型：{topic}。可选：{', '.join(sorted(available))}。")
+    return match
+
+
+def _iicf_co_and_diff(sparse_pack: dict, rated_ids: list[int], cand_indices: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    m_pos = sparse_pack["m_pos"]
+    rated_cols = np.array([m_pos[movie] for movie in rated_ids], dtype=np.int64)
+    r_bin = sparse_pack["r_bin"]
+    r_bin_t = sparse_pack["r_bin_T"]
+    r_lvl = sparse_pack["r_lvl"]
+    r_lvl_t = sparse_pack["r_lvl_T"]
+    use_slice = len(cand_indices) < len(sparse_pack["movie_ids"]) * 0.75
+    sub_bin = r_bin[:, rated_cols]
+    co = ((r_bin_t[cand_indices] if use_slice else r_bin_t) @ sub_bin).toarray()
+    diff = np.zeros(co.shape, dtype=np.float32)
+    for v in range(1, 6):
+        sub_v = r_lvl[v][:, rated_cols]
+        if sub_v.nnz == 0:
+            continue
+        for c in range(1, 6):
+            if c == v or r_lvl_t[c].nnz == 0:
+                continue
+            left = r_lvl_t[c][cand_indices] if use_slice else r_lvl_t[c]
+            diff += abs(c - v) * (left @ sub_v).toarray()
+    if not use_slice:
+        co = co[cand_indices]
+        diff = diff[cand_indices]
+    return co, diff
+
+
+def _eval_split(data: dict, split_df: pd.DataFrame) -> dict[str, dict]:
+    sparse_pack = data["sparse"]
+    if sparse_pack is None or split_df.empty:
+        return {}
+    u_pos = sparse_pack["u_pos"]
+    m_pos = sparse_pack["m_pos"]
+    user_items = data["user_items"]
+    r_bin = sparse_pack["r_bin"]
+    r_bin_t = sparse_pack["r_bin_T"]
+    r_lvl = sparse_pack["r_lvl"]
+    r_lvl_t = sparse_pack["r_lvl_T"]
+
+    eval_uids = sorted({int(uid) for uid in split_df.UserID
+                        if int(uid) in u_pos and len(user_items.get(int(uid), {})) >= 3})
+    if not eval_uids:
+        return {}
+    eval_u_pos = {uid: idx for idx, uid in enumerate(eval_uids)}
+    eval_u_idx = np.array([u_pos[uid] for uid in eval_uids], dtype=np.int64)
+    co_u_all = (r_bin[eval_u_idx] @ r_bin.T).toarray()
+    diff_u_all = np.zeros(co_u_all.shape, dtype=np.float32)
+    for v in range(1, 6):
+        sub_u = r_lvl[v][eval_u_idx]
+        if sub_u.nnz == 0:
+            continue
+        for c in range(1, 6):
+            if c == v or r_lvl[c].nnz == 0:
+                continue
+            diff_u_all += abs(c - v) * (sub_u @ r_lvl[c].T).toarray()
+
+    target_mids = sorted({int(mid) for mid in split_df.MovieID if int(mid) in m_pos})
+    target_local = {mid: idx for idx, mid in enumerate(target_mids)}
+    co_i_all = np.empty((0, 0), dtype=np.int32)
+    diff_i_all = np.empty((0, 0), dtype=np.float32)
+    if target_mids:
+        target_cols = np.array([m_pos[mid] for mid in target_mids], dtype=np.int64)
+        co_i_all = (r_bin_t[target_cols] @ r_bin).toarray()
+        diff_i_all = np.zeros(co_i_all.shape, dtype=np.float32)
+        for v in range(1, 6):
+            if r_lvl[v].nnz == 0:
+                continue
+            for c in range(1, 6):
+                if c == v or r_lvl_t[c].nnz == 0:
+                    continue
+                diff_i_all += abs(c - v) * (r_lvl_t[c][target_cols] @ r_lvl[v]).toarray()
+
+    user_ids_arr = sparse_pack["user_ids"]
+    uu_err, uu_true, uu_pred = [], [], []
+    ii_err, ii_true, ii_pred = [], [], []
+    for uid, group in split_df.groupby("UserID"):
+        uid = int(uid)
+        if uid not in eval_u_pos:
+            continue
+        row_u = eval_u_pos[uid]
+        u_idx = u_pos[uid]
+        rated_items = user_items[uid]
+        target_pairs = [(int(row.MovieID), float(row.Rating)) for row in group.itertuples(index=False)]
+
+        co_u = co_u_all[row_u].copy()
+        co_u[u_idx] = 0
+        valid_u = np.where(co_u >= 3)[0]
+        if len(valid_u):
+            sims = 1.0 / (1.0 + diff_u_all[row_u, valid_u] / co_u[valid_u])
+            nbrs = sorted(zip(sims.tolist(), user_ids_arr[valid_u].tolist()),
+                          key=lambda pair: (-pair[0], pair[1]))[:50]
+            for mid, actual in target_pairs:
+                num, den = 0.0, 0.0
+                for weight, other in nbrs:
+                    r_val = user_items[other].get(mid)
+                    if r_val is not None:
+                        num += weight * r_val
+                        den += weight
+                if den > 0:
+                    pred = num / den
+                    uu_err.append(pred - actual)
+                    uu_true.append(int(actual >= 4))
+                    uu_pred.append(int(pred >= 4))
+
+        cand_mids = [mid for mid, _ in target_pairs if mid in target_local and mid not in rated_items]
+        if cand_mids:
+            rated_ids = [mid for mid in rated_items if mid in m_pos]
+            rated_cols = np.array([m_pos[mid] for mid in rated_ids], dtype=np.int64)
+            rated_arr = np.array(rated_ids, dtype=np.int64)
+            rated_scores = np.array([rated_items[mid] for mid in rated_ids], dtype=np.float64)
+            ii_preds: dict[int, float] = {}
+            for mid in cand_mids:
+                t_loc = target_local[mid]
+                co_row = co_i_all[t_loc, rated_cols]
+                valid_cols = np.where(co_row >= 3)[0]
+                if not len(valid_cols):
+                    continue
+                sims = 1.0 / (1.0 + diff_i_all[t_loc, rated_cols[valid_cols]] / co_row[valid_cols])
+                order = sorted(zip(sims.tolist(), rated_arr[valid_cols].tolist(), rated_scores[valid_cols].tolist()),
+                               key=lambda item: (-item[0], item[1]))[:10]
+                w_sum = sum(item[0] for item in order)
+                if w_sum > 0:
+                    ii_preds[mid] = sum(item[0] * item[2] for item in order) / w_sum
+            for mid, actual in target_pairs:
+                if mid in ii_preds:
+                    pred = ii_preds[mid]
+                    ii_err.append(pred - actual)
+                    ii_true.append(int(actual >= 4))
+                    ii_pred.append(int(pred >= 4))
+
+    def summarize(errs: list[float], y_true: list[int], y_pred: list[int]) -> dict:
+        if not errs:
+            return {"samples": len(split_df), "matched": 0, "coverage": 0.0}
+        arr = np.array(errs, dtype=np.float64)
+        tp = sum(1 for yt, yp in zip(y_true, y_pred) if yt == 1 and yp == 1)
+        fp = sum(1 for yt, yp in zip(y_true, y_pred) if yt == 0 and yp == 1)
+        fn = sum(1 for yt, yp in zip(y_true, y_pred) if yt == 1 and yp == 0)
+        f1 = (2 * tp / (2 * tp + fp + fn)) if (2 * tp + fp + fn) else 0.0
+        return {
+            "samples": len(split_df),
+            "matched": len(errs),
+            "coverage": round(len(errs) / max(len(split_df), 1), 4),
+            "mae": round(float(np.mean(np.abs(arr))), 4),
+            "rmse": round(float(np.sqrt(np.mean(np.square(arr)))), 4),
+            "high_rating_f1": round(f1, 4),
+        }
+
+    return {
+        "uucf": summarize(uu_err, uu_true, uu_pred),
+        "iicf": summarize(ii_err, ii_true, ii_pred),
+    }
+
+
+@lru_cache(maxsize=2)
+def _recommendation_eval(graph_id: str, directory: str) -> dict:
+    cache_file = Path(directory) / "recommendation_eval.json"
+    if cache_file.is_file():
+        try:
+            return read_json(cache_file)
+        except (OSError, ValueError):
+            pass
+    try:
+        report = read_json(Path(directory) / "report.json")
+        clean = STORE.clean(report["source"]["clean_task_id"])
+        _, _, all_ratings = _clean_frames(clean)
+        t1 = int(clean["boundaries"]["T1_epoch"])
+        t2 = int(clean["boundaries"]["T2_epoch"])
+    except Exception:  # noqa: BLE001 - Skip offline benchmark if clean source is unavailable.
+        return {}
+    data = _data(graph_id, directory)
+    val_df = all_ratings[(all_ratings.Timestamp > t1) & (all_ratings.Timestamp <= t2)]
+    test_df = all_ratings[all_ratings.Timestamp > t2]
+    val_metrics = _eval_split(data, val_df)
+    test_metrics = _eval_split(data, test_df)
+    summary = {
+        "uucf": {"validation": val_metrics.get("uucf", {}), "test": test_metrics.get("uucf", {})},
+        "iicf": {"validation": val_metrics.get("iicf", {}), "test": test_metrics.get("iicf", {})},
+    }
+    try:
+        write_json(cache_file, summary)
+    except OSError:
+        pass
+    return summary
+
+
 def _recommend_uucf(report: dict, directory: Path, user_id: int, limit: int, excluded: set[str]) -> dict:
     data = _data(report["graph_id"], str(directory))
+    if user_id not in data["known_users"]:
+        raise ToolError(f"未知 UserID：{user_id}。")
     user_items = data["user_items"]
     if user_id not in user_items:
-        raise ToolError(f"未知 UserID：{user_id}。")
+        raise ToolError(f"用户 {user_id} 在训练期没有评分记录，历史不足，无法推荐。")
     items = user_items[user_id]
     if len(items) < 3:
         raise ToolError(f"用户 {user_id} 训练期只有 {len(items)} 条评分，历史不足，无法推荐。")
@@ -160,39 +399,64 @@ def _recommend_uucf(report: dict, directory: Path, user_id: int, limit: int, exc
                           "genres": table[movie]["genres"], "score": round(score, 4),
                           "neighbors_with_rating": sum(1 for other, _ in neighbors if movie in user_items[other]),
                           "evidence": evidence})
+    offline = _recommendation_eval(report["graph_id"], str(directory)).get("uucf", {})
     return {"user_id": user_id, "items": items_out,
             "metrics": {"neighbors": len(neighbors), "max_similarity": round(neighbors[0][1], 4),
                         "mean_similarity": round(float(np.mean([s for _, s in neighbors])), 4),
-                        "candidate_movies": len(scores_sum)}}
+                        "candidate_movies": len(scores_sum),
+                        **({"evaluation": offline} if offline else {})}}
 
 
 def _recommend_iicf(report: dict, directory: Path, user_id: int, limit: int, excluded: set[str]) -> dict:
     data = _data(report["graph_id"], str(directory))
+    if user_id not in data["known_users"]:
+        raise ToolError(f"未知 UserID：{user_id}。")
     user_items = data["user_items"]
     if user_id not in user_items:
-        raise ToolError(f"未知 UserID：{user_id}。")
+        raise ToolError(f"用户 {user_id} 在训练期没有评分记录，历史不足，无法推荐。")
     items = user_items[user_id]
     if len(items) < 3:
         raise ToolError(f"用户 {user_id} 训练期只有 {len(items)} 条评分，历史不足，无法推荐。")
     seen = set(items)
-    item_raters = data["item_raters"]
-    counts: dict[tuple[int, int], int] = defaultdict(int)
-    differences: dict[tuple[int, int], float] = defaultdict(float)
-    for rated, rating in items.items():
-        for other, other_rating in item_raters[rated].items():
-            if other == user_id:
-                continue
-            for movie, movie_rating in user_items[other].items():
-                if movie in seen or movie == rated:
+    per_movie: dict[int, list[tuple[float, int, float, int]]] = defaultdict(list)
+    sparse_pack = data["sparse"]
+    if sparse_pack is not None:
+        m_pos = sparse_pack["m_pos"]
+        movie_ids = sparse_pack["movie_ids"]
+        rated_ids = [mid for mid in items if mid in m_pos]
+        unseen_indices = np.array([idx for idx, mid in enumerate(movie_ids) if int(mid) not in seen], dtype=np.int64)
+        if rated_ids and len(unseen_indices):
+            co, diff = _iicf_co_and_diff(sparse_pack, rated_ids, unseen_indices)
+            rated_arr = np.array(rated_ids, dtype=np.int64)
+            rated_scores = np.array([items[mid] for mid in rated_ids], dtype=np.float64)
+            for row_idx, cand_col in enumerate(unseen_indices):
+                valid = np.where(co[row_idx] >= 3)[0]
+                if not len(valid):
                     continue
-                key = (movie, rated)
-                counts[key] += 1
-                differences[key] += abs(movie_rating - rating)
-    per_movie: dict[int, list[tuple[float, int, float]]] = defaultdict(list)
-    for (movie, rated), count in counts.items():
-        if count >= 3:
-            similarity = 1.0 / (1.0 + differences[(movie, rated)] / count)
-            per_movie[movie].append((similarity, rated, items[rated]))
+                movie = int(movie_ids[cand_col])
+                sims = 1.0 / (1.0 + diff[row_idx, valid] / co[row_idx, valid])
+                for sim_val, rated_mid, user_rat, co_cnt in zip(
+                        sims.tolist(), rated_arr[valid].tolist(), rated_scores[valid].tolist(),
+                        co[row_idx, valid].tolist()):
+                    per_movie[movie].append((sim_val, rated_mid, user_rat, int(co_cnt)))
+    else:
+        item_raters = data["item_raters"]
+        counts: dict[tuple[int, int], int] = defaultdict(int)
+        differences: dict[tuple[int, int], float] = defaultdict(float)
+        for rated, _rating in items.items():
+            for other, other_rating in item_raters[rated].items():
+                if other == user_id:
+                    continue
+                for movie, movie_rating in user_items[other].items():
+                    if movie in seen or movie == rated:
+                        continue
+                    key = (movie, rated)
+                    counts[key] += 1
+                    differences[key] += abs(movie_rating - other_rating)
+        for (movie, rated), count in counts.items():
+            if count >= 3:
+                similarity = 1.0 / (1.0 + differences[(movie, rated)] / count)
+                per_movie[movie].append((similarity, rated, items[rated], count))
     genres = _genre_index(data["movie_genres"])
     scored = []
     for movie, pairs in per_movie.items():
@@ -207,25 +471,39 @@ def _recommend_iicf(report: dict, directory: Path, user_id: int, limit: int, exc
         raise ToolError("没有可用的相似电影，无法进行 IICF 推荐。")
     scored.sort(key=lambda row: (-row[0], -data["popularity"].get(row[1], 0), row[1]))
     table = _movie_table(data["movies"])
+    similar_weights = data["similar_weights"]
     items_out = []
     for rank, (score, movie, top) in enumerate(scored[:limit], 1):
+        evidence = []
+        for sim, rated, rating, co_cnt in top[:3]:
+            graph_weight = similar_weights.get((rated, movie))
+            second_edge = (
+                {"from": f"movie:{rated}", "to": f"movie:{movie}", "relation": "SIMILAR",
+                 "weight": round(graph_weight, 4)}
+                if graph_weight is not None else
+                {"from": f"movie:{rated}", "to": f"movie:{movie}", "relation": "CO_RATED",
+                 "co_raters": co_cnt, "similarity": round(sim, 4)}
+            )
+            evidence.append({
+                "type": "similar_movie", "movie_id": rated,
+                "title": table[rated]["title"], "similarity": round(sim, 4),
+                "user_rating": rating, "co_raters": co_cnt,
+                "in_similarity_graph": graph_weight is not None,
+                "path": [
+                    {"from": f"user:{user_id}", "to": f"movie:{rated}", "relation": "RATED", "rating": rating},
+                    second_edge,
+                ],
+            })
         items_out.append({
             "rank": rank, "movie_id": movie, "title": table[movie]["title"],
             "genres": table[movie]["genres"], "score": round(float(score), 4),
-            "neighbors": len(top),
-            "evidence": [{"type": "similar_movie", "movie_id": rated,
-                          "title": table[rated]["title"], "similarity": round(sim, 4),
-                          "user_rating": rating,
-                          "path": [
-                              {"from": f"user:{user_id}", "to": f"movie:{rated}", "relation": "RATED",
-                               "rating": rating},
-                              {"from": f"movie:{rated}", "to": f"movie:{movie}", "relation": "SIMILAR",
-                               "weight": round(sim, 4)},
-                          ]} for sim, rated, rating in top[:3]],
+            "neighbors": len(top), "evidence": evidence,
         })
+    offline = _recommendation_eval(report["graph_id"], str(directory)).get("iicf", {})
     return {"user_id": user_id, "items": items_out,
             "metrics": {"similar_movies": int(np.mean([len(v) for v in per_movie.values()])),
-                        "candidate_movies": len(scored)}}
+                        "candidate_movies": len(scored),
+                        **({"evaluation": offline} if offline else {})}}
 
 
 def _movie_graph(report: dict, directory: Path, movie_ids: pd.Index | None = None) -> nx.Graph:
@@ -303,13 +581,19 @@ def _community_payload(report: dict, directory: Path, graph: nx.Graph, communiti
     return payload
 
 
+def _validate_mining_inputs(graph: nx.Graph, clusters: int | None, focus_movie_id: int | None) -> None:
+    if graph.number_of_edges() == 0:
+        raise ToolError("电影图投影为空，无法进行社区发现。")
+    if clusters is not None and clusters > graph.number_of_nodes():
+        raise ToolError(f"请求社区数（{clusters}）超过图投影节点数（{graph.number_of_nodes()}）。")
+    if focus_movie_id is not None and focus_movie_id not in graph:
+        raise ToolError(f"电影 {focus_movie_id} 不在图投影中。")
+
+
 def _mine_louvain(report: dict, directory: Path, limit: int, resolution: float, focus_movie_id: int | None) -> dict:
     started = time.time()
     graph = _movie_graph(report, directory)
-    if graph.number_of_edges() == 0:
-        raise ToolError("电影图投影为空，无法进行社区发现。")
-    if focus_movie_id is not None and focus_movie_id not in graph:
-        raise ToolError(f"电影 {focus_movie_id} 不在图投影中。")
+    _validate_mining_inputs(graph, None, focus_movie_id)
     communities = [sorted(community) for community in nx.community.louvain_communities(
         graph, weight="weight", resolution=resolution, seed=42)]
     return _community_payload(report, directory, graph, communities, limit, time.time() - started,
@@ -335,10 +619,12 @@ def _movie_embedding(data: dict) -> tuple[list[int], sparse.csr_matrix, np.ndarr
 def _mine_kmeans(report: dict, directory: Path, limit: int, clusters: int, focus_movie_id: int | None) -> dict:
     started = time.time()
     data = _data(report["graph_id"], str(directory))
+    graph = _movie_graph(report, directory)
+    _validate_mining_inputs(graph, clusters, focus_movie_id)
     nodes, _matrix, embedding = _movie_embedding(data)
     labels = KMeans(n_clusters=clusters, n_init=10, random_state=42).fit_predict(embedding)
     communities = [sorted(nodes[pos] for pos in np.where(labels == label)[0]) for label in range(clusters)]
-    graph = _movie_graph(report, directory).subgraph(nodes)
+    graph = graph.subgraph(nodes)
     try:
         silhouette = float(silhouette_score(embedding, labels)) if clusters > 1 else 0.0
     except ValueError:
@@ -353,10 +639,12 @@ def _mine_kmeans(report: dict, directory: Path, limit: int, clusters: int, focus
 def _mine_hierarchical(report: dict, directory: Path, limit: int, clusters: int, focus_movie_id: int | None) -> dict:
     started = time.time()
     data = _data(report["graph_id"], str(directory))
+    graph = _movie_graph(report, directory)
+    _validate_mining_inputs(graph, clusters, focus_movie_id)
     nodes, _matrix, embedding = _movie_embedding(data)
     labels = AgglomerativeClustering(n_clusters=clusters, linkage="ward").fit_predict(embedding)
     communities = [sorted(nodes[pos] for pos in np.where(labels == label)[0]) for label in range(clusters)]
-    graph = _movie_graph(report, directory).subgraph(nodes)
+    graph = graph.subgraph(nodes)
     try:
         silhouette = float(silhouette_score(embedding, labels)) if clusters > 1 else 0.0
     except ValueError:
@@ -384,23 +672,7 @@ def _transition(data: dict) -> tuple[np.ndarray, sparse.csr_matrix, sparse.csr_m
     return nodes, matrix, transition, degree
 
 
-def _pagerank(report: dict, directory: Path, limit: int, damping: float, topic: str | None) -> dict:
-    started = time.time()
-    data = _data(report["graph_id"], str(directory))
-    nodes, matrix, transition, degree = _transition(data)
-    n = len(nodes)
-    if topic:
-        genres = _genre_index(data["movie_genres"])
-        if topic not in set(data["movie_genres"].Genre.astype(str)):
-            raise ToolError(f"未知主题类型：{topic}。可选：{', '.join(sorted(set(data['movie_genres'].Genre.astype(str))))}。")
-        restart = np.array([1.0 if topic in genres.get(int(movie), []) else 0.0 for movie in nodes])
-        if restart.sum() == 0:
-            raise ToolError(f"主题 {topic} 没有对应电影。")
-        restart = restart / restart.sum()
-        method = "tspr"
-    else:
-        restart = np.full(n, 1.0 / n)
-        method = "pagerank"
+def _power_iteration(transition: sparse.csr_matrix, damping: float, restart: np.ndarray) -> tuple[np.ndarray, int, float]:
     scores = restart.copy()
     residual = math.inf
     iterations = 0
@@ -410,12 +682,44 @@ def _pagerank(report: dict, directory: Path, limit: int, damping: float, topic: 
         scores = updated
         if residual < 1e-10:
             break
+    return scores, iterations, residual
+
+
+def _pagerank(report: dict, directory: Path, limit: int, damping: float, topic: str | None) -> dict:
+    started = time.time()
+    data = _data(report["graph_id"], str(directory))
+    nodes, matrix, transition, degree = _transition(data)
+    n = len(nodes)
+    global_ranks: dict[int, int] | None = None
+    if topic:
+        available = set(data["movie_genres"].Genre.astype(str))
+        topic = _resolve_topic(available, topic)
+        genres = _genre_index(data["movie_genres"])
+        restart = np.array([1.0 if topic in genres.get(int(movie), []) else 0.0 for movie in nodes])
+        if restart.sum() == 0:
+            raise ToolError(f"主题 {topic} 没有对应电影。")
+        restart = restart / restart.sum()
+        method = "tspr"
+        global_scores, _, _ = _power_iteration(transition, damping, np.full(n, 1.0 / n))
+        global_order = np.argsort(-global_scores)
+        global_ranks = {int(nodes[pos]): rank for rank, pos in enumerate(global_order, 1)}
+    else:
+        restart = np.full(n, 1.0 / n)
+        method = "pagerank"
+    scores, iterations, residual = _power_iteration(transition, damping, restart)
     table = _movie_table(data["movies"])
     order = np.argsort(-scores)[:limit]
-    items = [{"rank": rank, "movie_id": int(nodes[position]), "title": table[int(nodes[position])]["title"],
-              "score": round(float(scores[position]), 6), "degree": round(float(degree[position]), 4),
-              "genres": table[int(nodes[position])]["genres"]}
-             for rank, position in enumerate(order, 1)]
+    items = []
+    for rank, position in enumerate(order, 1):
+        movie_id = int(nodes[position])
+        entry = {"rank": rank, "movie_id": movie_id, "title": table[movie_id]["title"],
+                 "score": round(float(scores[position]), 6), "degree": round(float(degree[position]), 4),
+                 "genres": table[movie_id]["genres"]}
+        if global_ranks is not None:
+            g_rank = global_ranks[movie_id]
+            entry["global_rank"] = g_rank
+            entry["rank_change"] = g_rank - rank
+        items.append(entry)
     return {"method": method, "topic": topic, "items": items,
             "metrics": {"iterations": iterations, "residual": residual, "damping": damping,
                         "nodes": n, "edges": int(matrix.nnz // 2), "seconds": round(time.time() - started, 3)}}
@@ -437,15 +741,7 @@ def _random_walk(report: dict, directory: Path, limit: int, damping: float,
         seed = positions[seed_movie_id]
     restart = np.zeros(n)
     restart[seed] = 1.0
-    scores = restart.copy()
-    residual = math.inf
-    iterations = 0
-    for iterations in range(1, 201):
-        updated = damping * transition.dot(scores) + (1 - damping) * restart
-        residual = float(np.abs(updated - scores).sum())
-        scores = updated
-        if residual < 1e-10:
-            break
+    scores, iterations, residual = _power_iteration(transition, damping, restart)
     table = _movie_table(data["movies"])
     order = np.argsort(-scores)[:limit]
     items = [{"rank": rank, "movie_id": int(nodes[position]),
@@ -484,16 +780,34 @@ def graph_neighbors(node_id: str, limit: int = 60) -> dict:
     kind, _, raw = node_id.partition(":")
     detail: dict = {"node": node_id, "type": kind, "source": "datasets/<clean_task_id>",
                     "train_cutoff": report["source"]["T1"], "graph_id": report["graph_id"]}
-    if kind == "user" and raw.isdigit() and int(raw) in data["user_items"]:
+    if kind == "user" and raw.isdigit() and int(raw) in data["known_users"]:
         user_id = int(raw)
         row = users.loc[user_id] if user_id in users.index else {}
-        detail.update(kind_label=f"用户 {user_id}", attributes={
-            "性别": row.get("Gender", "—"), "年龄段": row.get("Age", "—"),
-            "职业编号": row.get("Occupation", "—"), "邮编": row.get("Zip", "—"),
-            "K-Means 群体": row.get("ClusterKMeans", "—"), "来源": "users.dat",
-            "来源类型": "原始数据事实"})
+        def _fmt(val, digits=None):
+            if val is None or (isinstance(val, (float, np.floating)) and math.isnan(float(val))):
+                return "—"
+            if digits is not None:
+                return round(float(val), digits)
+            if isinstance(val, (int, np.integer)):
+                return int(val)
+            return int(val) if isinstance(val, (float, np.floating)) and float(val).is_integer() else val
+        detail.update(
+            kind_label=f"用户 {user_id}",
+            source="datasets/<clean_task_id>/users.dat + experiments/<experiment_id>/tables/*.csv",
+            attributes={
+                "性别（原始）": _fmt(row.get("Gender")),
+                "年龄段（原始）": _fmt(row.get("Age")),
+                "职业编号（原始）": _fmt(row.get("Occupation")),
+                "邮编（原始）": _fmt(row.get("Zip")),
+                "训练期评分数（派生）": _fmt(row.get("rating_count")),
+                "训练期平均分（派生）": _fmt(row.get("overall_mean"), 3),
+                "K-Means 群体（派生）": _fmt(row.get("ClusterKMeans")),
+                "层次聚类群体（派生）": _fmt(row.get("ClusterAgglomerative")),
+                "属性说明": "人口属性由用户自愿填写且未经核验；群体与均值来自迭代二训练期画像",
+            },
+        )
         add(f"user:{user_id}", "user", f"用户 {user_id}")
-        rated = sorted(data["user_items"][user_id].items(), key=lambda pair: (-pair[1], -popularity.get(pair[0], 0)))[: max(6, limit // 2)]
+        rated = sorted(data["user_items"].get(user_id, {}).items(), key=lambda pair: (-pair[1], -popularity.get(pair[0], 0)))[: max(6, limit // 2)]
         for movie, rating in rated:
             add_movie(movie)
             edges.append({"from": f"user:{user_id}", "to": f"movie:{movie}", "relation": "RATED",
@@ -518,14 +832,16 @@ def graph_neighbors(node_id: str, limit: int = 60) -> dict:
             edges.append({"from": f"movie:{movie}", "to": f"movie:{other}", "relation": "SIMILAR",
                           "label": f"{row.Weight:.2f}"})
     elif kind == "genre" and raw:
-        detail.update(kind_label=raw, attributes={"类型": raw, "电影数": len(genres), "来源": "movies.dat",
-                                                  "来源类型": "原始数据事实"})
-        add(f"genre:{raw}", "genre", raw, genre=raw)
-        movies = [movie for movie, values in genres.items() if raw in values]
+        available = set(data["movie_genres"].Genre.astype(str))
+        genre_name = _resolve_topic(available, raw)
+        movies = [movie for movie, values in genres.items() if genre_name in values]
+        detail.update(kind_label=genre_name, attributes={
+            "类型": genre_name, "电影数": len(movies), "来源": "movies.dat", "来源类型": "原始数据事实"})
+        add(f"genre:{genre_name}", "genre", genre_name, genre=genre_name)
         movies.sort(key=lambda movie: -popularity.get(movie, 0))
         for movie in movies[:limit]:
             add_movie(movie)
-            edges.append({"from": f"movie:{movie}", "to": f"genre:{raw}", "relation": "BELONGS_TO"})
+            edges.append({"from": f"movie:{movie}", "to": f"genre:{genre_name}", "relation": "BELONGS_TO"})
     else:
         raise ToolError(f"无法定位节点 {node_id}。示例：user:1、movie:2571、genre:Comedy。")
     return {"detail": detail, "nodes": list(nodes.values())[:limit + 4], "edges": edges,
@@ -551,28 +867,22 @@ def graph_status() -> dict:
 
 def recommend_uu(user_id: int, limit: int = 10, exclude_genres: list[str] | None = None) -> dict:
     report, directory = _context()
-    excluded = {str(genre) for genre in (exclude_genres or [])}
     available = set(_data(report["graph_id"], str(directory))["movie_genres"].Genre.astype(str))
-    unknown = excluded - available
-    if unknown:
-        raise ToolError(f"未知类型：{', '.join(sorted(unknown))}。")
+    excluded = _resolve_genres(available, exclude_genres)
     payload = _recommend_uucf(report, directory, user_id, limit, excluded)
     payload.update(graph_id=report["graph_id"], algorithm="uucf")
-    payload["params"] = {"k_neighbors": 10, "similarity": "1/(1+MAD)", "min_common": 3,
+    payload["params"] = {"k_neighbors": 50, "similarity": "1/(1+MAD)", "min_common": 3,
                          "limit": limit, "exclude_genres": sorted(excluded)}
     return payload
 
 
 def recommend_ii(user_id: int, limit: int = 10, exclude_genres: list[str] | None = None) -> dict:
     report, directory = _context()
-    excluded = {str(genre) for genre in (exclude_genres or [])}
     available = set(_data(report["graph_id"], str(directory))["movie_genres"].Genre.astype(str))
-    unknown = excluded - available
-    if unknown:
-        raise ToolError(f"未知类型：{', '.join(sorted(unknown))}。")
+    excluded = _resolve_genres(available, exclude_genres)
     payload = _recommend_iicf(report, directory, user_id, limit, excluded)
     payload.update(graph_id=report["graph_id"], algorithm="iicf")
-    payload["params"] = {"k_neighbors": 10, "similarity": "1/(1+MAD)", "min_common": 3,
+    payload["params"] = {"top_k_similar": 10, "similarity": "1/(1+MAD)", "min_common": 3,
                          "limit": limit, "exclude_genres": sorted(excluded)}
     return payload
 
