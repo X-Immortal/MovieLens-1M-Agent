@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import json
 import unittest
+from unittest.mock import patch
+
+import pandas as pd
 
 from kg import active_graph, graph_summary
-from kg_tools import (KG_TOOL_TASKS, ToolError, _context, _mine_kmeans, _mine_louvain,
-                      _pagerank, graph_status, recommend_ii, recommend_uu)
+from kg_tools import (KG_TOOL_TASKS, ToolError, _context, _data, _mine_hierarchical, _mine_kmeans,
+                      _mine_louvain, _pagerank, _random_walk, graph_neighbors, graph_status,
+                      recommend_ii, recommend_uu)
 from ml_tools import TOOL_DEFINITIONS, ToolError as RegistryToolError, execute_tool
 
 
@@ -30,6 +34,25 @@ class GraphStatusTests(unittest.TestCase):
         with self.assertRaises(ToolError):
             recommend_uu(99999999, 5)
 
+    def test_graph_users_include_profiles_and_clean_projection_columns(self):
+        report, directory = _context()
+        users = pd.read_csv(directory / "users.csv", nrows=5)
+        for col in ("overall_mean", "rating_count", "ClusterKMeans", "PCA1", "PCA2", "SVD1", "SVD2"):
+            self.assertIn(col, users.columns)
+        self.assertNotIn("PCA3", users.columns)
+        self.assertNotIn("SVD3", users.columns)
+        self.assertAlmostEqual(report["coverage"]["users_with_projection"], report["coverage"]["users_with_cluster"], places=4)
+        self.assertLess(report["coverage"]["users_with_projection"], 1.0)
+
+    def test_cold_start_known_user_message(self):
+        report, directory = _context()
+        data = _data(report["graph_id"], str(directory))
+        cold_users = sorted(data["known_users"] - set(data["user_items"]))
+        self.assertTrue(cold_users)
+        with self.assertRaises(ToolError) as ctx:
+            recommend_uu(cold_users[0], 5)
+        self.assertIn("训练期没有评分记录", str(ctx.exception))
+
 
 class RecommendationTests(unittest.TestCase):
     def test_uucf_evidence(self):
@@ -51,6 +74,33 @@ class RecommendationTests(unittest.TestCase):
     def test_limit_is_respected(self):
         self.assertEqual(len(recommend_uu(1, 3)["items"]), 3)
 
+    def test_uucf_params_and_exclude_genres_case_insensitive(self):
+        result = recommend_uu(1, 5, ["horror"])
+        self.assertEqual(result["params"]["k_neighbors"], 50)
+        self.assertEqual(result["params"]["exclude_genres"], ["Horror"])
+        for item in result["items"]:
+            self.assertNotIn("Horror", item["genres"])
+        evaluation = result["metrics"].get("evaluation", {})
+        self.assertIn("validation", evaluation)
+        self.assertIn("test", evaluation)
+        self.assertGreater(evaluation["validation"]["matched"], 100)
+
+    def test_iicf_evidence_marks_graph_similarity_accurately(self):
+        report, directory = _context()
+        data = _data(report["graph_id"], str(directory))
+        result = recommend_ii(1, 5)
+        self.assertEqual(result["params"]["top_k_similar"], 10)
+        for item in result["items"]:
+            for ev in item["evidence"]:
+                edge = ev["path"][1]
+                pair = (ev["movie_id"], item["movie_id"])
+                if ev["in_similarity_graph"]:
+                    self.assertEqual(edge["relation"], "SIMILAR")
+                    self.assertIn(pair, data["similar_weights"])
+                else:
+                    self.assertEqual(edge["relation"], "CO_RATED")
+                    self.assertNotIn(pair, data["similar_weights"])
+
 
 class MiningTests(unittest.TestCase):
     def test_louvain(self):
@@ -68,6 +118,17 @@ class MiningTests(unittest.TestCase):
         self.assertTrue(-1.0 <= result["modularity"] <= 1.0)
         self.assertIn("silhouette", result)
 
+    def test_hierarchical_and_invalid_focus_movie_rejected(self):
+        report, directory = _context()
+        result = _mine_hierarchical(report, directory, 5, 8, None)
+        self.assertEqual(result["community_count"], 8)
+        self.assertIn("silhouette", result)
+        for fn in (_mine_kmeans, _mine_hierarchical, _mine_louvain):
+            with self.assertRaises(ToolError):
+                fn(report, directory, 5, 8 if fn is not _mine_louvain else 1.0, 999999)
+        with self.assertRaises(ToolError):
+            _mine_kmeans(report, directory, 5, 10000, None)
+
 
 class LinkTests(unittest.TestCase):
     def test_pagerank_converges(self):
@@ -79,9 +140,20 @@ class LinkTests(unittest.TestCase):
 
     def test_tspr_topic(self):
         report, directory = _context()
-        result = _pagerank(report, directory, 5, 0.85, "Comedy")
+        result = _pagerank(report, directory, 5, 0.85, "comedy")
         self.assertEqual(result["method"], "tspr")
         self.assertEqual(result["topic"], "Comedy")
+        self.assertEqual(len(result["items"]), 5)
+        for item in result["items"]:
+            self.assertIn("global_rank", item)
+            self.assertEqual(item["rank_change"], item["global_rank"] - item["rank"])
+
+    def test_random_walk_from_seed(self):
+        report, directory = _context()
+        result = _random_walk(report, directory, 5, 0.85, 2571)
+        self.assertEqual(result["method"], "random_walk")
+        self.assertEqual(result["seed_movie"]["movie_id"], 2571)
+        self.assertLess(result["metrics"]["residual"], 1e-6)
         self.assertEqual(len(result["items"]), 5)
 
     def test_unknown_topic(self):
@@ -110,6 +182,26 @@ class RegistryTests(unittest.TestCase):
     def test_bad_arguments_rejected(self):
         with self.assertRaises(RegistryToolError):
             execute_tool("recommend_uu", {"user_id": -1})
+
+    def test_graph_neighbors_genre_count_and_user_disclaimer(self):
+        genre_res = graph_neighbors("genre:Comedy", 10)
+        self.assertLess(genre_res["detail"]["attributes"]["电影数"], 3000)
+        user_attrs = graph_neighbors("user:1", 10)["detail"]["attributes"]
+        self.assertIn("属性说明", user_attrs)
+        self.assertIn("K-Means 群体（派生）", user_attrs)
+
+    def test_missing_or_mismatched_graph_blocks_tasks(self):
+        with patch("kg_tools.active_graph", return_value=None):
+            for tool_name, args in (("recommend_uu", {"user_id": 1}),
+                                    ("mine_kmeans", {}),
+                                    ("link_pagerank", {})):
+                with self.assertRaises(ToolError):
+                    execute_tool(tool_name, args)
+        report, directory = _context()
+        bad_report = {**report, "source": {**report["source"], "clean_task_id": "mismatched-task"}}
+        with patch("kg_tools.active_graph", return_value=(bad_report, directory)):
+            with self.assertRaises(ToolError):
+                execute_tool("recommend_uu", {"user_id": 1})
 
 
 if __name__ == "__main__":
