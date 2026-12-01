@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { App as AntApp, Button, Drawer, Input, Layout, List, Popover, Tooltip, Typography } from 'antd';
-import { ApartmentOutlined, BulbOutlined, DeleteOutlined, FolderOpenOutlined, MenuUnfoldOutlined, PlusOutlined, QuestionCircleOutlined, SendOutlined } from '@ant-design/icons';
-import { api, get, post, remove } from './api';
+import { ApartmentOutlined, BulbOutlined, CloseOutlined, DeleteOutlined, FolderOpenOutlined, MenuUnfoldOutlined, PlusOutlined, QuestionCircleOutlined, SendOutlined } from '@ant-design/icons';
+import { get, post, remove } from './api';
 import { when } from './format';
 import { Bootstrap, Job, Session, SessionSummary } from './types';
 import GraphBrowser from './components/GraphBrowser';
 import MessageView, { welcomePrompts } from './components/MessageView';
-import WorkspacePanel from './components/WorkspacePanel';
+import WorkspacePanel, { WorkspaceTab } from './components/WorkspacePanel';
 
-const { Header, Sider } = Layout;
+const { Header } = Layout;
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -45,6 +46,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('versions');
   const [graphOpen, setGraphOpen] = useState(false);
   const [graphNode, setGraphNode] = useState<string | undefined>(undefined);
   const [examplesOpen, setExamplesOpen] = useState(false);
@@ -52,12 +54,19 @@ export default function App() {
     try { return localStorage.getItem('ml_thinking') !== '0'; } catch { return true; }
   });
   const [siderWidth, setSiderWidth] = useState(() => readStoredNumber('ml_sider_w', 236, 180, 420));
-  const [workspaceWidth, setWorkspaceWidth] = useState(() => readStoredNumber('ml_ws_w', 350, 280, 580));
+  const [workspaceWidth, setWorkspaceWidth] = useState(() => readStoredNumber('ml_ws_w', 370, 300, 600));
 
+  const shellRef = useRef<HTMLDivElement>(null);
   const convRef = useRef<HTMLDivElement>(null);
   const scrollMapRef = useRef<Record<string, number>>({});
   const activeSessionRef = useRef<string | undefined>(undefined);
+  const streamRef = useRef<EventSource | null>(null);
   activeSessionRef.current = session?.id;
+
+  const openWorkspace = useCallback((tab?: WorkspaceTab) => {
+    if (tab) setWorkspaceTab(tab);
+    setWorkspaceOpen(true);
+  }, []);
 
   const openGraph = useCallback((target?: string) => {
     setGraphNode(target);
@@ -121,37 +130,47 @@ export default function App() {
     event.preventDefault();
     const startX = event.clientX;
     const initial = side === 'left' ? siderWidth : workspaceWidth;
+    const min = side === 'left' ? 180 : 300;
+    const max = side === 'left' ? 420 : 600;
+    const cssVar = side === 'left' ? '--sider-w' : '--ws-w';
+    let latest = initial;
+    let raf = 0;
+
     document.body.style.userSelect = 'none';
     document.body.style.cursor = 'col-resize';
+    shellRef.current?.classList.add('is-resizing');
+
+    const applyWidth = () => {
+      raf = 0;
+      shellRef.current?.style.setProperty(cssVar, `${latest}px`);
+    };
+
     const onMove = (moveEvent: MouseEvent) => {
       const delta = moveEvent.clientX - startX;
-      if (side === 'left') {
-        const next = clamp(initial + delta, 180, 420);
-        setSiderWidth(next);
-        try { localStorage.setItem('ml_sider_w', String(next)); } catch { /* ignore */ }
-      } else {
-        const next = clamp(initial - delta, 280, 580);
-        setWorkspaceWidth(next);
-        try { localStorage.setItem('ml_ws_w', String(next)); } catch { /* ignore */ }
-      }
+      latest = side === 'left' ? clamp(initial + delta, min, max) : clamp(initial - delta, min, max);
+      if (!raf) raf = window.requestAnimationFrame(applyWidth);
     };
     const onUp = () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      shellRef.current?.style.setProperty(cssVar, `${latest}px`);
+      shellRef.current?.classList.remove('is-resizing');
       document.body.style.userSelect = '';
       document.body.style.cursor = '';
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      if (side === 'left') {
+        setSiderWidth(latest);
+        try { localStorage.setItem('ml_sider_w', String(latest)); } catch { /* ignore */ }
+      } else {
+        setWorkspaceWidth(latest);
+        try { localStorage.setItem('ml_ws_w', String(latest)); } catch { /* ignore */ }
+      }
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   };
 
-  const pollJob = useCallback(async (jobId: string, sessionId: string) => {
-    let current: Job = { state: 'running' };
-    do {
-      await new Promise((resolve) => setTimeout(resolve, 900));
-      current = await get<Job>(`/api/jobs/${jobId}`);
-      setJob({ ...current, sessionId });
-    } while (current.state === 'running');
+  const finishJob = useCallback(async (current: Job, sessionId: string) => {
     setJob(null);
     if (current.state === 'failed') message.error(current.error || '分析任务失败。');
     await refreshBootstrap();
@@ -161,6 +180,52 @@ export default function App() {
       message.info('之前发起的对话分析已完成，可在左侧历史对话查看。');
     }
   }, [message, refreshBootstrap, openSession]);
+
+  const pollJob = useCallback(async (jobId: string, sessionId: string) => {
+    let current: Job = { state: 'running' };
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      current = await get<Job>(`/api/jobs/${jobId}`);
+      setJob({ ...current, sessionId });
+    } while (current.state === 'running');
+    await finishJob(current, sessionId);
+  }, [finishJob]);
+
+  const watchJob = useCallback((jobId: string, sessionId: string) => {
+    streamRef.current?.close();
+    if (typeof EventSource === 'undefined') {
+      return pollJob(jobId, sessionId);
+    }
+    return new Promise<void>((resolve, reject) => {
+      const source = new EventSource(`/api/jobs/${jobId}/stream`);
+      streamRef.current = source;
+      let done = false;
+      source.addEventListener('state', (evt) => {
+        try {
+          const current = JSON.parse((evt as MessageEvent).data) as Job;
+          setJob({ ...current, sessionId });
+          if (current.state !== 'running') {
+            done = true;
+            source.close();
+            if (streamRef.current === source) streamRef.current = null;
+            finishJob(current, sessionId).then(resolve, reject);
+          }
+        } catch {
+          // Ignore malformed chunk.
+        }
+      });
+      source.onerror = () => {
+        if (done) return;
+        source.close();
+        if (streamRef.current === source) streamRef.current = null;
+        pollJob(jobId, sessionId).then(resolve, reject);
+      };
+    });
+  }, [finishJob, pollJob]);
+
+  useEffect(() => () => {
+    streamRef.current?.close();
+  }, []);
 
   const sendPrompt = async (raw?: string) => {
     const content = (raw ?? input).trim();
@@ -178,8 +243,8 @@ export default function App() {
       if (raw === undefined) setInput('');
       await openSession(active.id);
       await refreshBootstrap();
-      setJob({ state: 'running', stage: '正在调用 Agent 与分析工具', sessionId: active.id });
-      await pollJob(result.job_id, active.id);
+      setJob({ state: 'running', stage: '正在调用 Agent 与分析工具', sessionId: active.id, started_at: Date.now() / 1000, thinking_steps: [], live_content: '' });
+      await watchJob(result.job_id, active.id);
     } catch (error) {
       message.error(error instanceof Error ? error.message : '分析请求失败。');
     } finally {
@@ -198,8 +263,8 @@ export default function App() {
       });
       await openSession(session.id);
       await refreshBootstrap();
-      setJob({ state: 'running', stage: '正在重新生成回答', sessionId: session.id });
-      await pollJob(result.job_id, session.id);
+      setJob({ state: 'running', stage: '正在重新生成回答', sessionId: session.id, started_at: Date.now() / 1000, thinking_steps: [], live_content: '' });
+      await watchJob(result.job_id, session.id);
     } catch (error) {
       message.error(error instanceof Error ? error.message : '重新提问失败。');
     } finally {
@@ -283,9 +348,16 @@ export default function App() {
   );
 
   const title = session?.title || '新对话';
-  const runningHere = job && (!job.sessionId || job.sessionId === session?.id)
-    ? (job.stage?.startsWith('正在执行 ') ? `正在执行 ${job.stage.slice(5)}…` : job.stage || '正在分析…')
+  const liveJobHere = job && (!job.sessionId || job.sessionId === session?.id) ? job : null;
+  const runningHere = liveJobHere
+    ? (liveJobHere.stage?.startsWith('正在执行 ') ? `正在执行 ${liveJobHere.stage.slice(5)}…` : liveJobHere.stage || '正在分析…')
     : undefined;
+
+  const expChipLabel = bootstrap?.experiment
+    ? `实验 ${when(bootstrap.experiment.created_at).slice(0, 11)} · ${bootstrap.experiment.components}维${bootstrap.experiment.clusters?.kmeans ?? '?'}群`
+    : '未选实验';
+  const graphAligned = Boolean(bootstrap?.graph?.available && bootstrap?.graph?.matches_selection);
+  const graphChipLabel = !bootstrap?.graph?.available ? '待建图谱' : graphAligned ? '图谱已对齐' : '图谱需重建';
 
   const examplesContent = (
     <div className="examples-popover">
@@ -298,18 +370,38 @@ export default function App() {
     </div>
   );
 
-  return <Layout className={`app-shell${workspaceOpen ? ' workspace-open' : ''}`}>
-    <Sider className="history-sider" width={siderWidth} theme="light">
+  const shellStyle = {
+    '--sider-w': `${siderWidth}px`,
+    '--ws-w': `${workspaceWidth}px`,
+  } as CSSProperties;
+
+  return <div ref={shellRef} className={`app-shell${workspaceOpen ? ' workspace-open' : ''}`} style={shellStyle}>
+    <aside className="history-sider" aria-label="历史对话">
       <div className="brand"><span className="brand-mark">M</span><span>MovieLens Agent</span></div>
       <Button block icon={<PlusOutlined />} onClick={newSession} className="new-session">新建对话</Button>
       <Typography.Text type="secondary" className="section-label">历史对话</Typography.Text>
       {renderSessionList(sessions)}
-    </Sider>
+    </aside>
     <div className="resizer resizer-left" role="separator" aria-orientation="vertical" title="拖动调整左侧栏宽度" onMouseDown={(e) => startResize('left', e)} />
     <Layout className="main-layout">
       <Header className="topbar">
         <Button className="mobile-button" type="text" icon={<MenuUnfoldOutlined />} onClick={() => setHistoryOpen(true)} aria-label="打开历史对话" />
         <Typography.Title level={5} ellipsis={{ tooltip: title }}>{title}</Typography.Title>
+        {bootstrap && (
+          <div className="topbar-context">
+            <Tooltip title="查看知识图谱状态与对齐情况">
+              <button type="button" className={`context-chip${graphAligned ? ' ok' : ' warn'}`} onClick={() => openWorkspace('graph')}>
+                <span className="context-dot" />
+                <span>{graphChipLabel}</span>
+              </button>
+            </Tooltip>
+            <Tooltip title="切换清洗数据、实验版本或启动训练">
+              <button type="button" className="context-chip" onClick={() => openWorkspace('versions')}>
+                <span>{expChipLabel}</span>
+              </button>
+            </Tooltip>
+          </div>
+        )}
         {bootstrap?.graph?.available && (
           <Button type="default" icon={<ApartmentOutlined />} onClick={() => openGraph()} className="analysis-button">浏览图谱</Button>
         )}
@@ -324,7 +416,7 @@ export default function App() {
             bootstrap.graph?.available && !bootstrap.graph?.matches_selection ? '当前知识图谱与所选清洗数据/实验不一致，请重建图谱。' : '',
           ].filter(Boolean).join(' ')}
           {(!bootstrap.graph?.available || !bootstrap.graph?.matches_selection) && (
-            <button type="button" className="notice-link" onClick={() => setWorkspaceOpen(true)}>打开分析资料</button>
+            <button type="button" className="notice-link" onClick={() => openWorkspace('graph')}>打开分析资料</button>
           )}
         </div>
       ) : null}
@@ -333,6 +425,7 @@ export default function App() {
           sessionId={session?.id}
           messages={session?.messages || []}
           running={runningHere}
+          liveJob={liveJobHere}
           busy={Boolean(job) || busy}
           onPrompt={sendPrompt}
           onResend={resendFromIndex}
@@ -355,9 +448,23 @@ export default function App() {
         </div>
       </div></div>
     </Layout>
+    {workspaceOpen && <div className="workspace-backdrop" onClick={() => setWorkspaceOpen(false)} aria-hidden="true" />}
     {workspaceOpen && <div className="resizer resizer-right" role="separator" aria-orientation="vertical" title="拖动调整右侧栏宽度" onMouseDown={(e) => startResize('right', e)} />}
-    <aside className="workspace-aside" style={{ width: workspaceWidth, flexBasis: workspaceWidth }} aria-label="分析资料"><div className="workspace-header"><Typography.Title level={5}>分析资料</Typography.Title><Button type="text" onClick={() => setWorkspaceOpen(false)}>关闭</Button></div><WorkspacePanel data={bootstrap} onRefresh={refreshBootstrap} onOpenGraph={openGraph} disabled={Boolean(job) || busy} /></aside>
+    <aside className="workspace-aside" aria-label="分析资料">
+      <div className="workspace-header">
+        <Typography.Title level={5}>分析资料</Typography.Title>
+        <Button type="text" size="small" icon={<CloseOutlined />} onClick={() => setWorkspaceOpen(false)} aria-label="关闭分析资料" />
+      </div>
+      <WorkspacePanel
+        data={bootstrap}
+        activeTab={workspaceTab}
+        onTabChange={setWorkspaceTab}
+        onRefresh={refreshBootstrap}
+        onOpenGraph={openGraph}
+        disabled={Boolean(job) || busy}
+      />
+    </aside>
     <GraphBrowser open={graphOpen} initialNode={graphNode} onClose={() => setGraphOpen(false)} />
     <Drawer title="历史对话" placement="left" open={historyOpen} onClose={() => setHistoryOpen(false)} width={300}>{renderSessionList(sessions)}</Drawer>
-  </Layout>;
+  </div>;
 }

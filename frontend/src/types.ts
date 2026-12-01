@@ -25,8 +25,19 @@ export type Answer = Record<string, any> & {
   explanation?: string;
   results?: any[];
   thinking_steps?: ThinkingStep[];
+  duration_ms?: number;
 };
-export type Job = { job_id?: string; id?: string; state: 'running' | 'completed' | 'failed'; stage?: string; error?: string; log_url?: string };
+export type Job = {
+  job_id?: string;
+  id?: string;
+  state: 'running' | 'completed' | 'failed';
+  stage?: string;
+  error?: string;
+  log_url?: string;
+  started_at?: number;
+  thinking_steps?: ThinkingStep[];
+  live_content?: string;
+};
 export type Bootstrap = {
   versions: { clean: any[]; experiment: any[] };
   selection: { clean_task_id?: string; experiment_id?: string };

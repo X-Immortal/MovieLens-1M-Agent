@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Collapse, Descriptions, Input, Spin, Table, Tag, Tooltip, Typography } from 'antd';
-import { BulbOutlined, CheckOutlined, CopyOutlined, EditOutlined, ReloadOutlined } from '@ant-design/icons';
+import { BulbOutlined, CheckOutlined, CopyOutlined, EditOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
 import ScatterPlot from './ScatterPlot';
 import { GraphStatusResult, LinkResult, MiningResult, RecommendationResult } from './GraphResults';
 import { algorithmName, count, num, pct, versionTime, when } from '../format';
-import { Answer, SessionMessage, ThinkingStep } from '../types';
+import { Answer, Job, SessionMessage, ThinkingStep } from '../types';
 
 const { Paragraph, Text } = Typography;
 
@@ -64,47 +64,111 @@ function resultGroups(answer: Answer) {
   return all.filter((group) => group.task !== 'graph' || group.results.some((item) => item.available === false));
 }
 
-function ThinkingBox({ answer }: { answer: Answer }) {
-  const steps: ThinkingStep[] = answer.thinking_steps?.length
-    ? answer.thinking_steps
-    : answer.tool_calls?.length
-      ? [{ round: 1, calls: answer.tool_calls }]
-      : [];
-  if (!steps.length) return null;
+function ThinkingBox({ steps, durationMs, live, startedAt, stage }: {
+  steps: ThinkingStep[];
+  durationMs?: number;
+  live?: boolean;
+  startedAt?: number;
+  stage?: string;
+}) {
+  const [expanded, setExpanded] = useState(Boolean(live));
+  const [elapsed, setElapsed] = useState(0);
+  const reasoningBoxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (live) setExpanded(true);
+  }, [live]);
+
+  useEffect(() => {
+    if (!live) return;
+    const baseMs = startedAt ? startedAt * 1000 : Date.now();
+    const tick = () => setElapsed(Math.max(0, (Date.now() - baseMs) / 1000));
+    tick();
+    const id = window.setInterval(tick, 100);
+    return () => window.clearInterval(id);
+  }, [live, startedAt]);
+
+  const latestRound = steps[steps.length - 1]?.round;
+  const latestReasoning = steps[steps.length - 1]?.reasoning || '';
+
+  useEffect(() => {
+    if (live && reasoningBoxRef.current) {
+      reasoningBoxRef.current.scrollTop = reasoningBoxRef.current.scrollHeight;
+    }
+  }, [live, latestRound, latestReasoning]);
+
+  if (!steps.length && !live) return null;
   const hasReasoning = steps.some((step) => Boolean(step.reasoning?.trim()));
   const totalCalls = steps.reduce((acc, step) => acc + (step.calls?.length || 0), 0);
+  const durationLabel = live
+    ? `${elapsed.toFixed(1)}s`
+    : durationMs !== undefined
+      ? `用时 ${(durationMs / 1000).toFixed(1)}s`
+      : '';
+
   const label = <span className="thinking-title">
-    <BulbOutlined />
-    <span>思维与分析过程</span>
-    <span className="thinking-meta">{steps.length} 轮推理{totalCalls > 0 ? ` · ${totalCalls} 次工具调用` : ''}</span>
-    {hasReasoning && <Tag color="blue">含思维链</Tag>}
+    {live ? <span className="thinking-pulse" aria-hidden="true" /> : <BulbOutlined />}
+    <span>{live ? (stage || '正在深度思考') : '思维与分析过程'}</span>
+    <span className="thinking-meta">
+      {[
+        steps.length ? `${steps.length} 轮推理` : '',
+        totalCalls > 0 ? `${totalCalls} 次工具调用` : '',
+        durationLabel,
+      ].filter(Boolean).join(' · ')}
+    </span>
+    {live ? <Tag color="processing">思考中</Tag> : hasReasoning ? <Tag color="blue">含思维链</Tag> : null}
   </span>;
 
-  return <Collapse ghost className="thinking-box" items={[{
-    key: 'thinking',
-    label,
-    children: <div className="thinking-rounds">
-      {steps.map((step) => (
-        <div className="thinking-round" key={step.round}>
-          <div className="thinking-round-head">第 {step.round} 轮</div>
-          {step.reasoning && <div className="thinking-reasoning">{step.reasoning}</div>}
-          {step.note && <div className="thinking-note">{step.note}</div>}
-          {step.calls && step.calls.length > 0 && (
-            <div className="thinking-calls">
-              {step.calls.map((call, idx) => (
-                <div className="thinking-call" key={call.id || idx}>
-                  <Tag color={call.status === 'completed' ? 'green' : 'red'}>{call.status === 'completed' ? '完成' : '失败'}</Tag>
-                  <span className="thinking-call-name">{algorithmName(call.name)}</span>
-                  <code className="thinking-call-args">{JSON.stringify(call.arguments || {})}</code>
-                  {call.error && <span className="thinking-call-err">· {call.error}</span>}
+  return <Collapse
+    ghost
+    className={`thinking-box${live ? ' is-live' : ''}`}
+    activeKey={expanded ? ['thinking'] : []}
+    onChange={(keys) => setExpanded(Array.isArray(keys) ? keys.includes('thinking') : keys === 'thinking')}
+    items={[{
+      key: 'thinking',
+      label,
+      children: <div className="thinking-rounds">
+        {steps.length === 0 && live && (
+          <div className="thinking-wait">正在启动推理引擎并规划工具调用<span className="thinking-cursor" aria-hidden="true" /></div>
+        )}
+        {steps.map((step, idx) => {
+          const isCurrent = Boolean(live) && idx === steps.length - 1;
+          const isStreamingText = isCurrent && !step.calls?.length && !step.note;
+          return (
+            <div className={`thinking-round${isCurrent ? ' is-current' : ''}`} key={step.round}>
+              <div className="thinking-round-head">
+                {isCurrent && <span className="round-live-dot" aria-hidden="true" />}
+                <span>第 {step.round} 轮</span>
+              </div>
+              {(step.reasoning || isStreamingText) && (
+                <div className="thinking-reasoning" ref={isCurrent ? reasoningBoxRef : undefined}>
+                  {step.reasoning || (isCurrent ? '正在整理思路' : '')}
+                  {isStreamingText && <span className="thinking-cursor" aria-hidden="true" />}
                 </div>
-              ))}
+              )}
+              {step.note && <div className="thinking-note">{step.note}</div>}
+              {step.calls && step.calls.length > 0 && (
+                <div className="thinking-calls">
+                  {step.calls.map((call, cidx) => (
+                    <div className="thinking-call" key={call.id || cidx}>
+                      {call.status === 'running' ? (
+                        <Tag color="processing" icon={<SyncOutlined spin />}>执行中</Tag>
+                      ) : (
+                        <Tag color={call.status === 'completed' ? 'green' : 'red'}>{call.status === 'completed' ? '完成' : '失败'}</Tag>
+                      )}
+                      <span className="thinking-call-name">{algorithmName(call.name)}</span>
+                      <code className="thinking-call-args">{JSON.stringify(call.arguments || {})}</code>
+                      {call.error && <span className="thinking-call-err">· {call.error}</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      ))}
-    </div>,
-  }]} />;
+          );
+        })}
+      </div>,
+    }]}
+  />;
 }
 
 function QualityResult({ report }: { report: any }) {
@@ -277,6 +341,12 @@ function AnswerCard({ answer, createdAt, prevUserIndex, prevUserContent, isLast,
     }
   };
 
+  const steps: ThinkingStep[] = answer.thinking_steps?.length
+    ? answer.thinking_steps
+    : answer.tool_calls?.length
+      ? [{ round: 1, calls: answer.tool_calls }]
+      : [];
+
   return <article className="message assistant-message">
     <div className="message-meta">
       <span>MovieLens Agent</span>
@@ -296,7 +366,7 @@ function AnswerCard({ answer, createdAt, prevUserIndex, prevUserContent, isLast,
         )}
       </span>
     </div>
-    <ThinkingBox answer={answer} />
+    <ThinkingBox steps={steps} durationMs={answer.duration_ms} />
     {answer.error && <Typography.Paragraph type="danger">{answer.error}</Typography.Paragraph>}
     {prose(answer.summary)}{prose(answer.explanation)}
     {groups.map(({ task, results }, index) => <section className="result-section" key={`${task}-${index}`}>
@@ -323,10 +393,11 @@ function AnswerCard({ answer, createdAt, prevUserIndex, prevUserContent, isLast,
   </article>;
 }
 
-export default function MessageView({ sessionId, messages, running, busy, onPrompt, onResend, onInspectNode }: {
+export default function MessageView({ sessionId, messages, running, liveJob, busy, onPrompt, onResend, onInspectNode }: {
   sessionId?: string;
   messages: SessionMessage[];
   running?: string;
+  liveJob?: (Job & { sessionId?: string }) | null;
   busy?: boolean;
   onPrompt?: (prompt: string) => void;
   onResend?: (truncateIndex: number, content: string) => void;
@@ -335,15 +406,25 @@ export default function MessageView({ sessionId, messages, running, busy, onProm
   const endRef = useRef<HTMLDivElement>(null);
   const trackerRef = useRef<{ sessionId?: string; count: number }>({ sessionId, count: messages.length });
 
+  const streamSignature = `${liveJob?.thinking_steps?.length ?? 0}:${liveJob?.thinking_steps?.map((s) => `${s.reasoning?.length ?? 0}:${s.calls?.map((c) => c.status).join(',') ?? ''}`).join('|') ?? ''}:${liveJob?.live_content?.length ?? 0}`;
+
   useEffect(() => {
     const prev = trackerRef.current;
     const sameSession = prev.sessionId === sessionId;
     const grew = messages.length > prev.count;
     trackerRef.current = { sessionId, count: messages.length };
-    if ((sameSession && grew) || running) {
+    if (sameSession && grew) {
       endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      return;
     }
-  }, [sessionId, messages.length, running]);
+    if (running) {
+      const scroller = endRef.current?.closest('.conversation');
+      const nearBottom = !scroller || (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 180);
+      if (nearBottom) {
+        endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+      }
+    }
+  }, [sessionId, messages.length, running, streamSignature]);
 
   if (!messages.length && !running) return <section className="welcome">
     <h2>想了解电影评分的哪一面？</h2>
@@ -357,6 +438,9 @@ export default function MessageView({ sessionId, messages, running, busy, onProm
       ))}
     </div>
   </section>;
+
+  const liveSteps = liveJob?.thinking_steps || [];
+  const liveContent = liveJob?.live_content || '';
 
   return <div className="conversation-inner">
     {messages.map((message, index) => message.role === 'user' ? (
@@ -376,7 +460,26 @@ export default function MessageView({ sessionId, messages, running, busy, onProm
         onInspectNode={onInspectNode}
       />
     ))}
-    {running && <div className="running-card" role="status"><Spin size="small" /><span>{running}</span></div>}
+    {running && (
+      <article className="message assistant-message live-turn" aria-live="polite">
+        <div className="message-meta">
+          <span>MovieLens Agent</span>
+          <Tag color="processing" icon={<Spin size="small" style={{ marginRight: 6 }} />}>生成中</Tag>
+        </div>
+        <ThinkingBox
+          steps={liveSteps}
+          live
+          startedAt={liveJob?.started_at}
+          stage={running}
+        />
+        {liveContent && (
+          <div className="live-prose-wrap">
+            {prose(liveContent)}
+            <span className="thinking-cursor" aria-hidden="true" />
+          </div>
+        )}
+      </article>
+    )}
     <div ref={endRef} />
   </div>;
 }
