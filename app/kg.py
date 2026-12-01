@@ -145,11 +145,9 @@ def _movie_similarity(ratings: pd.DataFrame, movie_ids: pd.Index, config: dict) 
             continue
         js, support = js[keep], support[keep]
         weight = support / (degree[i] + degree[js] - support)
-        order = np.argsort(-weight)[: config["top_k"]]
+        order = np.argsort(-weight, kind="stable")[: config["top_k"]]
         for pos in order:
             j = int(js[pos])
-            if j <= i:
-                continue
             edges.append((int(movie_ids[i]), int(movie_ids[j]), float(weight[pos]), int(support[pos])))
     frame = pd.DataFrame(edges, columns=["MovieID", "NeighborID", "Weight", "Support"])
     if frame.empty:
@@ -200,6 +198,9 @@ def build_graph(clean_task_id: str | None = None, experiment_id: str | None = No
     profiles = _profile_frames(experiment, directory)
     user_attrs = users[["UserID", "Gender", "Age", "Occupation", "Zip"]].copy()
     user_attrs["UserID"] = user_attrs.UserID.astype(int)
+    if "user_profiles" in profiles:
+        profile_df = profiles["user_profiles"]
+        user_attrs = user_attrs.merge(profile_df, on="UserID", how="left")
     if "kmeans_assignments" in profiles:
         user_attrs = user_attrs.merge(
             profiles["kmeans_assignments"].rename(columns={"cluster": "ClusterKMeans"}), on="UserID", how="left")
@@ -209,8 +210,12 @@ def build_graph(clean_task_id: str | None = None, experiment_id: str | None = No
     for name, prefix in (("pca_coordinates", "PCA"), ("truncated_svd_coordinates", "SVD")):
         if name in profiles:
             frame = profiles[name]
-            columns = {column: f"{prefix}{index}" for index, column in enumerate(frame.columns)
-                       if column != "UserID" and not column.startswith("cluster")}
+            coord_cols = [column for column in frame.columns if column.startswith("component_")]
+            if not coord_cols:
+                excluded_cols = {"UserID", "kmeans", "agglomerative"}
+                coord_cols = [column for column in frame.columns
+                              if column not in excluded_cols and not column.startswith("cluster")]
+            columns = {column: f"{prefix}{index}" for index, column in enumerate(coord_cols, 1)}
             user_attrs = user_attrs.merge(frame[["UserID", *columns]].rename(columns=columns), on="UserID", how="left")
 
     similar = _movie_similarity(ratings, pd.Index(sorted(known_movies)), GRAPH_CONFIG)
@@ -284,8 +289,9 @@ def build_graph(clean_task_id: str | None = None, experiment_id: str | None = No
         },
         "coverage": {
             "movies_with_genre": float(movies.Genres.str.len().gt(0).mean()),
+            "users_with_profile": float(user_attrs["overall_mean"].notna().mean()) if "overall_mean" in user_attrs else 0.0,
             "users_with_cluster": float(user_attrs.get("ClusterKMeans", pd.Series(dtype=float)).notna().mean()),
-            "users_with_projection": float(user_attrs.filter(like="PCA1").shape[1] > 0),
+            "users_with_projection": float(user_attrs["PCA1"].notna().mean()) if "PCA1" in user_attrs else 0.0,
             "rated_movie_share": round(len(movie_ids) / max(len(movies), 1), 4),
         },
         "validation": {"ok": ok, "checks": checks, "anomalies": []},
@@ -296,7 +302,7 @@ def build_graph(clean_task_id: str | None = None, experiment_id: str | None = No
             "profiles": "experiments/<experiment_id>/tables/*.csv",
             "train_cutoff": clean["boundaries"]["T1"],
             "observed": ["users", "movies", "genres", "ratings", "movie_genres"],
-            "derived": ["user_cluster", "user_projection", "movie_similarity"],
+            "derived": ["user_profile", "user_cluster", "user_projection", "movie_similarity"],
         },
     }
     write_json(target / "report.json", report)
