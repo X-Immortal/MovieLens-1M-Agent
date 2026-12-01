@@ -1,13 +1,39 @@
-import { useCallback, useEffect, useState } from 'react';
-import { App as AntApp, Button, Drawer, Input, Layout, List, Tooltip, Typography } from 'antd';
-import { ApartmentOutlined, DeleteOutlined, FolderOpenOutlined, MenuUnfoldOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { App as AntApp, Button, Drawer, Input, Layout, List, Popover, Tooltip, Typography } from 'antd';
+import { ApartmentOutlined, BulbOutlined, DeleteOutlined, FolderOpenOutlined, MenuUnfoldOutlined, PlusOutlined, QuestionCircleOutlined, SendOutlined } from '@ant-design/icons';
 import { api, get, post, remove } from './api';
+import { when } from './format';
 import { Bootstrap, Job, Session, SessionSummary } from './types';
 import GraphBrowser from './components/GraphBrowser';
-import MessageView from './components/MessageView';
+import MessageView, { welcomePrompts } from './components/MessageView';
 import WorkspacePanel from './components/WorkspacePanel';
 
-const { Header, Sider, Content } = Layout;
+const { Header, Sider } = Layout;
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function readStoredNumber(key: string, fallback: number, min: number, max: number) {
+  try {
+    const raw = Number(localStorage.getItem(key));
+    return Number.isFinite(raw) && raw > 0 ? clamp(raw, min, max) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readHashSession(): string | null {
+  const match = window.location.hash.match(/^#s=([0-9a-f]{32})$/);
+  return match ? match[1] : null;
+}
+
+function writeHashSession(id: string | null) {
+  const nextHash = id ? `#s=${id}` : '';
+  if (window.location.hash !== nextHash) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search + nextHash);
+  }
+}
 
 export default function App() {
   const { message, modal } = AntApp.useApp();
@@ -15,17 +41,36 @@ export default function App() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [session, setSession] = useState<Session | null>(null);
   const [input, setInput] = useState('');
-  const [job, setJob] = useState<Job | null>(null);
+  const [job, setJob] = useState<(Job & { sessionId?: string }) | null>(null);
   const [busy, setBusy] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const [graphNode, setGraphNode] = useState<string | undefined>(undefined);
+  const [examplesOpen, setExamplesOpen] = useState(false);
+  const [thinking, setThinking] = useState<boolean>(() => {
+    try { return localStorage.getItem('ml_thinking') !== '0'; } catch { return true; }
+  });
+  const [siderWidth, setSiderWidth] = useState(() => readStoredNumber('ml_sider_w', 236, 180, 420));
+  const [workspaceWidth, setWorkspaceWidth] = useState(() => readStoredNumber('ml_ws_w', 350, 280, 580));
+
+  const convRef = useRef<HTMLDivElement>(null);
+  const scrollMapRef = useRef<Record<string, number>>({});
+  const activeSessionRef = useRef<string | undefined>(undefined);
+  activeSessionRef.current = session?.id;
 
   const openGraph = useCallback((target?: string) => {
     setGraphNode(target);
     setGraphOpen(true);
   }, []);
+
+  const toggleThinking = () => {
+    setThinking((prev) => {
+      const next = !prev;
+      try { localStorage.setItem('ml_thinking', next ? '1' : '0'); } catch { /* ignore */ }
+      return next;
+    });
+  };
 
   const refreshBootstrap = useCallback(async () => {
     const data = await get<Bootstrap>('/api/bootstrap');
@@ -35,63 +80,232 @@ export default function App() {
   }, []);
 
   const openSession = useCallback(async (id: string) => {
-    try { setSession(await get<Session>(`/api/sessions/${id}`)); setHistoryOpen(false); }
-    catch (error) { message.error(error instanceof Error ? error.message : '会话加载失败。'); }
+    try {
+      const loaded = await get<Session>(`/api/sessions/${id}`);
+      setSession(loaded);
+      writeHashSession(id);
+      setHistoryOpen(false);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '会话加载失败。');
+    }
   }, [message]);
 
   useEffect(() => {
-    refreshBootstrap().then((data) => { if (data.sessions?.length) openSession(data.sessions[0].id); }).catch((error) => message.error(error instanceof Error ? error.message : '服务连接失败。'));
+    refreshBootstrap()
+      .then((data) => {
+        const hashId = readHashSession();
+        if (hashId && data.sessions?.some((item) => item.id === hashId)) {
+          openSession(hashId);
+        }
+      })
+      .catch((error) => message.error(error instanceof Error ? error.message : '服务连接失败。'));
   }, [refreshBootstrap, openSession, message]);
+
+  useEffect(() => {
+    const el = convRef.current;
+    if (!el) return;
+    const saved = session?.id ? (scrollMapRef.current[session.id] ?? 0) : 0;
+    const raf = requestAnimationFrame(() => {
+      el.scrollTop = saved;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [session?.id]);
+
+  const handleConvScroll = () => {
+    if (convRef.current && session?.id) {
+      scrollMapRef.current[session.id] = convRef.current.scrollTop;
+    }
+  };
+
+  const startResize = (side: 'left' | 'right', event: React.MouseEvent) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const initial = side === 'left' ? siderWidth : workspaceWidth;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+    const onMove = (moveEvent: MouseEvent) => {
+      const delta = moveEvent.clientX - startX;
+      if (side === 'left') {
+        const next = clamp(initial + delta, 180, 420);
+        setSiderWidth(next);
+        try { localStorage.setItem('ml_sider_w', String(next)); } catch { /* ignore */ }
+      } else {
+        const next = clamp(initial - delta, 280, 580);
+        setWorkspaceWidth(next);
+        try { localStorage.setItem('ml_ws_w', String(next)); } catch { /* ignore */ }
+      }
+    };
+    const onUp = () => {
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   const pollJob = useCallback(async (jobId: string, sessionId: string) => {
     let current: Job = { state: 'running' };
     do {
       await new Promise((resolve) => setTimeout(resolve, 900));
       current = await get<Job>(`/api/jobs/${jobId}`);
-      setJob(current);
+      setJob({ ...current, sessionId });
     } while (current.state === 'running');
     setJob(null);
     if (current.state === 'failed') message.error(current.error || '分析任务失败。');
     await refreshBootstrap();
-    await openSession(sessionId);
+    if (activeSessionRef.current === sessionId) {
+      await openSession(sessionId);
+    } else if (current.state === 'completed') {
+      message.info('之前发起的对话分析已完成，可在左侧历史对话查看。');
+    }
   }, [message, refreshBootstrap, openSession]);
 
   const sendPrompt = async (raw?: string) => {
     const content = (raw ?? input).trim();
     if (!content || busy || job) return;
     setBusy(true);
+    setExamplesOpen(false);
     try {
       let active = session;
       if (!active) {
         active = await post<Session>('/api/sessions', {});
         setSession(active);
+        writeHashSession(active.id);
       }
-      const result = await post<{ job_id: string }>(`/api/sessions/${active.id}/messages`, { content });
-      setInput('');
+      const result = await post<{ job_id: string }>(`/api/sessions/${active.id}/messages`, { content, thinking });
+      if (raw === undefined) setInput('');
       await openSession(active.id);
       await refreshBootstrap();
-      setJob({ state: 'running', stage: '正在调用 Agent 与分析工具' });
+      setJob({ state: 'running', stage: '正在调用 Agent 与分析工具', sessionId: active.id });
       await pollJob(result.job_id, active.id);
-    } catch (error) { message.error(error instanceof Error ? error.message : '分析请求失败。'); }
-    finally { setBusy(false); }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '分析请求失败。');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const newSession = () => { setSession(null); setInput(''); setHistoryOpen(false); };
+  const resendFromIndex = async (truncateIndex: number, content: string) => {
+    if (!session || busy || job) return;
+    setBusy(true);
+    try {
+      const result = await post<{ job_id: string }>(`/api/sessions/${session.id}/messages`, {
+        content,
+        thinking,
+        truncate_index: truncateIndex,
+      });
+      await openSession(session.id);
+      await refreshBootstrap();
+      setJob({ state: 'running', stage: '正在重新生成回答', sessionId: session.id });
+      await pollJob(result.job_id, session.id);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '重新提问失败。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const newSession = () => {
+    setSession(null);
+    setInput('');
+    setHistoryOpen(false);
+    writeHashSession(null);
+  };
+
   const deleteSession = (item: SessionSummary) => {
-    modal.confirm({ title: `删除“${item.title || '新对话'}”？`, content: '这段对话的消息和分析结果将被删除，无法恢复。', okText: '删除', okButtonProps: { danger: true }, cancelText: '取消', onOk: async () => { try { await remove(`/api/sessions/${item.id}`); if (session?.id === item.id) setSession(null); await refreshBootstrap(); message.success('对话已删除。'); } catch (error) { message.error(error instanceof Error ? error.message : '无法删除会话。'); } } });
+    modal.confirm({
+      title: `删除“${item.title || '新对话'}”？`,
+      content: '这段对话的消息和分析结果将被删除，无法恢复。',
+      okText: '删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await remove(`/api/sessions/${item.id}`);
+          delete scrollMapRef.current[item.id];
+          if (session?.id === item.id) {
+            setSession(null);
+            writeHashSession(null);
+          }
+          await refreshBootstrap();
+          message.success('对话已删除。');
+        } catch (error) {
+          message.error(error instanceof Error ? error.message : '无法删除会话。');
+        }
+      },
+    });
   };
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); sendPrompt(); } };
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      sendPrompt();
+    }
+  };
+
+  const renderSessionList = (items: SessionSummary[]) => (
+    <List
+      className="session-list"
+      size="small"
+      dataSource={items}
+      locale={{ emptyText: '新建对话后会保存在这里。' }}
+      renderItem={(item) => {
+        const label = item.title || '新对话';
+        return (
+          <List.Item
+            className={item.id === session?.id ? 'session-item active' : 'session-item'}
+            actions={[
+              <Tooltip title="删除对话" key="delete">
+                <Button
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label={`删除对话：${label}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    deleteSession(item);
+                  }}
+                />
+              </Tooltip>,
+            ]}
+            onClick={() => openSession(item.id)}
+          >
+            <List.Item.Meta
+              title={<span title={label}>{label}</span>}
+              description={<span className="session-sub">{when(item.created_at)} · {item.message_count ?? 0} 条</span>}
+            />
+          </List.Item>
+        );
+      }}
+    />
+  );
+
   const title = session?.title || '新对话';
-  const runningText = job?.stage?.startsWith('正在执行 ') ? `正在执行 ${job.stage.slice(5)}…` : job?.stage || '正在分析…';
+  const runningHere = job && (!job.sessionId || job.sessionId === session?.id)
+    ? (job.stage?.startsWith('正在执行 ') ? `正在执行 ${job.stage.slice(5)}…` : job.stage || '正在分析…')
+    : undefined;
+
+  const examplesContent = (
+    <div className="examples-popover">
+      {welcomePrompts.map((item) => (
+        <button key={item.prompt} type="button" className="example-pop-item" onClick={() => sendPrompt(item.prompt)}>
+          <span className="prompt-tag">{item.tag}</span>
+          <span>{item.prompt}</span>
+        </button>
+      ))}
+    </div>
+  );
 
   return <Layout className={`app-shell${workspaceOpen ? ' workspace-open' : ''}`}>
-    <Sider className="history-sider" width={236} theme="light">
+    <Sider className="history-sider" width={siderWidth} theme="light">
       <div className="brand"><span className="brand-mark">M</span><span>MovieLens Agent</span></div>
       <Button block icon={<PlusOutlined />} onClick={newSession} className="new-session">新建对话</Button>
       <Typography.Text type="secondary" className="section-label">历史对话</Typography.Text>
-      <List className="session-list" size="small" dataSource={sessions} locale={{ emptyText: '新建对话后会保存在这里。' }} renderItem={(item) => { const label = item.title || '新对话'; return <List.Item className={item.id === session?.id ? 'session-item active' : 'session-item'} actions={[<Tooltip title="删除对话" key="delete"><Button type="text" danger icon={<DeleteOutlined />} aria-label={`删除对话：${label}`} onClick={(event) => { event.stopPropagation(); deleteSession(item); }} /></Tooltip>]} onClick={() => openSession(item.id)}><List.Item.Meta title={<span title={label}>{label}</span>} /></List.Item>; }} />
+      {renderSessionList(sessions)}
     </Sider>
+    <div className="resizer resizer-left" role="separator" aria-orientation="vertical" title="拖动调整左侧栏宽度" onMouseDown={(e) => startResize('left', e)} />
     <Layout className="main-layout">
       <Header className="topbar">
         <Button className="mobile-button" type="text" icon={<MenuUnfoldOutlined />} onClick={() => setHistoryOpen(true)} aria-label="打开历史对话" />
@@ -114,14 +328,36 @@ export default function App() {
           )}
         </div>
       ) : null}
-      <Content className="conversation" aria-busy={Boolean(job)}><MessageView sessionId={session?.id} messages={session?.messages || []} running={job ? runningText : undefined} onPrompt={sendPrompt} onReusePrompt={(text) => setInput(text)} onInspectNode={openGraph} /></Content>
+      <div className="conversation" ref={convRef} onScroll={handleConvScroll} aria-busy={Boolean(runningHere)}>
+        <MessageView
+          sessionId={session?.id}
+          messages={session?.messages || []}
+          running={runningHere}
+          busy={Boolean(job) || busy}
+          onPrompt={sendPrompt}
+          onResend={resendFromIndex}
+          onInspectNode={openGraph}
+        />
+      </div>
       <div className="composer-wrap"><div className="composer">
         <Input.TextArea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown} placeholder="输入你的分析问题…" autoSize={{ minRows: 1, maxRows: 5 }} maxLength={4000} disabled={Boolean(job) || busy} />
-        <div className="composer-footer"><span className="composer-hint">Enter 发送 · Shift+Enter 换行</span><Button type="primary" shape="circle" aria-label="发送" title="发送" icon={<SendOutlined />} onClick={() => sendPrompt()} loading={busy} disabled={!input.trim() || Boolean(job)} /></div>
+        <div className="composer-footer">
+          <div className="composer-tools">
+            <button type="button" className={`composer-pill${thinking ? ' active' : ''}`} onClick={toggleThinking} title="开启后展示 DeepSeek 思维链推理过程">
+              <BulbOutlined /><span>深度思考{thinking ? ' · 开' : ' · 关'}</span>
+            </button>
+            <Popover open={examplesOpen} onOpenChange={setExamplesOpen} trigger="click" placement="topLeft" content={examplesContent} title="选择示例问题">
+              <button type="button" className="composer-pill"><QuestionCircleOutlined /><span>示例</span></button>
+            </Popover>
+            <span className="composer-hint">Enter 发送 · Shift+Enter 换行</span>
+          </div>
+          <Button type="primary" shape="circle" aria-label="发送" title="发送" icon={<SendOutlined />} onClick={() => sendPrompt()} loading={busy} disabled={!input.trim() || Boolean(job)} />
+        </div>
       </div></div>
     </Layout>
-    <aside className="workspace-aside" aria-label="分析资料"><div className="workspace-header"><Typography.Title level={5}>分析资料</Typography.Title><Button type="text" onClick={() => setWorkspaceOpen(false)}>关闭</Button></div><WorkspacePanel data={bootstrap} onRefresh={refreshBootstrap} onOpenGraph={openGraph} disabled={Boolean(job) || busy} /></aside>
+    {workspaceOpen && <div className="resizer resizer-right" role="separator" aria-orientation="vertical" title="拖动调整右侧栏宽度" onMouseDown={(e) => startResize('right', e)} />}
+    <aside className="workspace-aside" style={{ width: workspaceWidth, flexBasis: workspaceWidth }} aria-label="分析资料"><div className="workspace-header"><Typography.Title level={5}>分析资料</Typography.Title><Button type="text" onClick={() => setWorkspaceOpen(false)}>关闭</Button></div><WorkspacePanel data={bootstrap} onRefresh={refreshBootstrap} onOpenGraph={openGraph} disabled={Boolean(job) || busy} /></aside>
     <GraphBrowser open={graphOpen} initialNode={graphNode} onClose={() => setGraphOpen(false)} />
-    <Drawer title="历史对话" placement="left" open={historyOpen} onClose={() => setHistoryOpen(false)} width={300}><List size="small" dataSource={sessions} locale={{ emptyText: '新建对话后会保存在这里。' }} renderItem={(item) => { const label = item.title || '新对话'; return <List.Item actions={[<Button type="text" danger icon={<DeleteOutlined />} key="delete" onClick={(event) => { event.stopPropagation(); deleteSession(item); }} />]} onClick={() => openSession(item.id)}><List.Item.Meta title={<span title={label}>{label}</span>} /></List.Item>; }} /></Drawer>
+    <Drawer title="历史对话" placement="left" open={historyOpen} onClose={() => setHistoryOpen(false)} width={300}>{renderSessionList(sessions)}</Drawer>
   </Layout>;
 }

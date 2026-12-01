@@ -9,11 +9,23 @@ export type SessionMessage = {
   role: 'user' | 'assistant';
   content?: string;
   answer?: Answer;
+  created_at?: string;
   selection?: { clean_task_id?: string; experiment_id?: string };
 };
 
 export type Session = SessionSummary & { messages: SessionMessage[] };
-export type Answer = Record<string, any> & { summary?: string; explanation?: string; results?: any[] };
+export type ThinkingStep = {
+  round: number;
+  reasoning?: string;
+  note?: string;
+  calls?: { id?: string; name: string; arguments?: Record<string, any>; status: string; error?: string }[];
+};
+export type Answer = Record<string, any> & {
+  summary?: string;
+  explanation?: string;
+  results?: any[];
+  thinking_steps?: ThinkingStep[];
+};
 export type Job = { job_id?: string; id?: string; state: 'running' | 'completed' | 'failed'; stage?: string; error?: string; log_url?: string };
 export type Bootstrap = {
   versions: { clean: any[]; experiment: any[] };

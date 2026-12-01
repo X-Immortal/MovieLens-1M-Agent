@@ -15,7 +15,7 @@ type Props = {
 export default function WorkspacePanel({ data, onRefresh, onOpenGraph, disabled }: Props) {
   const [training, setTraining] = useState(false);
   const [graphBuilding, setGraphBuilding] = useState(false);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(null);
   if (!data) return <Card loading />;
   const cleanRows = data.versions?.clean || [];
   const experimentRows = data.versions?.experiment || [];
@@ -25,38 +25,64 @@ export default function WorkspacePanel({ data, onRefresh, onOpenGraph, disabled 
   if (!data.model_ready) notices.push(data.quality ? '选择已有分析实验，或使用清洗数据训练新实验。' : '请先执行数据清洗，再训练模型。');
   const choose = async (kind: 'clean' | 'experiment', id: string) => {
     if (!id) return;
-    try { await post('/api/selection', { kind, id }); setStatus(kind === 'clean' ? '已切换清洗数据，当前分析实验保持不变。' : '已切换分析实验，后续问题使用此实验。'); await onRefresh(); }
-    catch (error) { setStatus(error instanceof Error ? error.message : '版本切换失败。'); }
+    try {
+      await post('/api/selection', { kind, id });
+      setStatus({ type: 'info', text: kind === 'clean' ? '已切换清洗数据，当前分析实验保持不变。' : '已切换分析实验，后续问题使用此实验。' });
+      await onRefresh();
+    } catch (error) {
+      setStatus({ type: 'error', text: error instanceof Error ? error.message : '版本切换失败。' });
+    }
   };
   const train = async () => {
     if (training || !data.selection.clean_task_id) return;
-    setTraining(true); setStatus(`正在使用 ${when(data.quality?.created_at)} 的清洗结果训练…`);
+    setTraining(true);
+    setStatus({ type: 'info', text: `正在使用 ${when(data.quality?.created_at)} 的清洗结果训练…` });
     try {
       const result = await post<{ job_id: string }>('/api/train', { clean_task_id: data.selection.clean_task_id });
       let job: Job = { state: 'running' };
-      do { await new Promise((resolve) => setTimeout(resolve, 1400)); job = await api<Job>(`/api/jobs/${result.job_id}`); if (job.state === 'running') setStatus(job.stage || '正在训练六种分析模型…'); } while (job.state === 'running');
-      setStatus(job.state === 'failed' ? job.error || '训练未完成。' : '训练完成，可在“分析实验”中选择新结果。');
+      do {
+        await new Promise((resolve) => setTimeout(resolve, 1400));
+        job = await api<Job>(`/api/jobs/${result.job_id}`);
+        if (job.state === 'running') setStatus({ type: 'info', text: job.stage || '正在训练六种分析模型…' });
+      } while (job.state === 'running');
+      setStatus(job.state === 'failed'
+        ? { type: 'error', text: job.error || '训练未完成。' }
+        : { type: 'success', text: '训练完成，可在“分析实验”中选择新结果。' });
       await onRefresh();
-    } catch (error) { setStatus(error instanceof Error ? error.message : '训练失败。'); }
-    finally { setTraining(false); }
+    } catch (error) {
+      setStatus({ type: 'error', text: error instanceof Error ? error.message : '训练失败。' });
+    } finally {
+      setTraining(false);
+    }
   };
   const buildGraph = async () => {
     if (graphBuilding) return;
-    setGraphBuilding(true); setStatus('正在构建知识图谱…');
+    setGraphBuilding(true);
+    setStatus({ type: 'info', text: '正在构建知识图谱…' });
     try {
       const result = await post<{ job_id: string }>('/api/graph/build', {});
       let job: Job = { state: 'running' };
-      do { await new Promise((resolve) => setTimeout(resolve, 1000)); job = await api<Job>(`/api/jobs/${result.job_id}`); if (job.state === 'running') setStatus(job.stage || '正在构建知识图谱…'); } while (job.state === 'running');
-      setStatus(job.state === 'failed' ? job.error || '图谱构建失败。' : '知识图谱构建完成，可开始推荐、图挖掘与链接分析。');
+      do {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        job = await api<Job>(`/api/jobs/${result.job_id}`);
+        if (job.state === 'running') setStatus({ type: 'info', text: job.stage || '正在构建知识图谱…' });
+      } while (job.state === 'running');
+      setStatus(job.state === 'failed'
+        ? { type: 'error', text: job.error || '图谱构建失败。' }
+        : { type: 'success', text: '知识图谱构建完成，可开始推荐、图挖掘与链接分析。' });
       await onRefresh();
-    } catch (error) { setStatus(error instanceof Error ? error.message : '图谱构建失败。'); }
-    finally { setGraphBuilding(false); }
+    } catch (error) {
+      setStatus({ type: 'error', text: error instanceof Error ? error.message : '图谱构建失败。' });
+    } finally {
+      setGraphBuilding(false);
+    }
   };
   const reports = (data.artifacts || []).filter((item) => item.filename.endsWith('.json'));
   const dataFiles = (data.artifacts || []).filter((item) => !item.filename.endsWith('.json'));
   const downloadList = (items: any[]) => items.length ? <List size="small" dataSource={items} renderItem={(item) => <List.Item actions={[<Button type="link" size="small" icon={<DownloadOutlined />} href={item.url} download key="download">下载</Button>]}><List.Item.Meta title={item.label} description={fileSize(item.size)} /></List.Item>} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="完成清洗或训练后可下载" />;
   return <div className="workspace-panel">
     {notices.length > 0 && <Alert type="warning" showIcon message={notices.join(' ')} />}
+    {status && <Alert type={status.type} showIcon closable onClose={() => setStatus(null)} message={status.text} />}
     <Card title="知识图谱" size="small" className="workspace-card">
       {data.graph?.available ? <>
         <Descriptions size="small" column={1} items={[
@@ -83,7 +109,6 @@ export default function WorkspacePanel({ data, onRefresh, onOpenGraph, disabled 
       <Select aria-label="选择分析实验版本" value={data.selection.experiment_id} onChange={(id) => choose('experiment', id)} disabled={disabled || training} className="full-width" placeholder="尚无训练结果" options={experimentRows.map((item) => ({ value: item.experiment_id, disabled: !item.available, label: `${when(item.created_at)} · ${item.components} 维 · ${item.clusters.kmeans} 群${item.available ? '' : '（文件缺失）'}` }))} />
       <Typography.Paragraph type="secondary" className="field-help">{source ? `训练来源：${when(source.created_at)} 的清洗结果。` : '完成训练后，在这里选择用于预测、分群和降维的实验。'}</Typography.Paragraph>
       <Button block icon={<PlayCircleOutlined />} onClick={train} loading={training} disabled={disabled || !data.quality?.available || !data.selection.clean_task_id}>开始训练六种模型</Button>
-      {status && <Typography.Paragraph className="workspace-status">{status}</Typography.Paragraph>}
     </Card>
     <Card title="当前数据与报告" size="small" className="workspace-card">
       <Descriptions size="small" column={1} items={[

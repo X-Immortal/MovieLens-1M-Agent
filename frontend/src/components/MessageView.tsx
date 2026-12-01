@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, Collapse, Descriptions, Spin, Table, Tag, Tooltip, Typography } from 'antd';
-import { CheckOutlined, CopyOutlined, EditOutlined } from '@ant-design/icons';
+import { Button, Collapse, Descriptions, Input, Spin, Table, Tag, Tooltip, Typography } from 'antd';
+import { BulbOutlined, CheckOutlined, CopyOutlined, EditOutlined, ReloadOutlined } from '@ant-design/icons';
 import ScatterPlot from './ScatterPlot';
 import { GraphStatusResult, LinkResult, MiningResult, RecommendationResult } from './GraphResults';
-import { algorithmName, count, num, pct, versionTime } from '../format';
-import { Answer, SessionMessage } from '../types';
+import { algorithmName, count, num, pct, versionTime, when } from '../format';
+import { Answer, SessionMessage, ThinkingStep } from '../types';
 
 const { Paragraph, Text } = Typography;
 
 const columns = (titles: string[]) => titles.map((title, index) => ({ title, dataIndex: `c${index}`, key: `c${index}`, render: (value: unknown) => value ?? '—' }));
 const table = (titles: string[], rows: any[][], key: string) => <Table className="compact-table" size="small" pagination={false} rowKey={(_, index) => `${key}-${index}`} columns={columns(titles)} dataSource={rows.map((row) => Object.fromEntries(row.map((value, index) => [`c${index}`, value])))} />;
 
-const welcomePrompts = [
+export const welcomePrompts = [
   { tag: '推荐 · 迭代三', prompt: '为 UserID 1 推荐 10 部电影，排除恐怖片' },
   { tag: '图挖掘 · 迭代三', prompt: '发现电影社区，分成 8 个，比较两种算法' },
   { tag: '链接分析 · 迭代三', prompt: '列出前 10 部最重要的电影' },
@@ -62,6 +62,49 @@ function resultGroups(answer: Answer) {
   const hasAnalysisTask = all.some((group) => group.task !== 'graph');
   if (!hasAnalysisTask) return all;
   return all.filter((group) => group.task !== 'graph' || group.results.some((item) => item.available === false));
+}
+
+function ThinkingBox({ answer }: { answer: Answer }) {
+  const steps: ThinkingStep[] = answer.thinking_steps?.length
+    ? answer.thinking_steps
+    : answer.tool_calls?.length
+      ? [{ round: 1, calls: answer.tool_calls }]
+      : [];
+  if (!steps.length) return null;
+  const hasReasoning = steps.some((step) => Boolean(step.reasoning?.trim()));
+  const totalCalls = steps.reduce((acc, step) => acc + (step.calls?.length || 0), 0);
+  const label = <span className="thinking-title">
+    <BulbOutlined />
+    <span>思维与分析过程</span>
+    <span className="thinking-meta">{steps.length} 轮推理{totalCalls > 0 ? ` · ${totalCalls} 次工具调用` : ''}</span>
+    {hasReasoning && <Tag color="blue">含思维链</Tag>}
+  </span>;
+
+  return <Collapse ghost className="thinking-box" items={[{
+    key: 'thinking',
+    label,
+    children: <div className="thinking-rounds">
+      {steps.map((step) => (
+        <div className="thinking-round" key={step.round}>
+          <div className="thinking-round-head">第 {step.round} 轮</div>
+          {step.reasoning && <div className="thinking-reasoning">{step.reasoning}</div>}
+          {step.note && <div className="thinking-note">{step.note}</div>}
+          {step.calls && step.calls.length > 0 && (
+            <div className="thinking-calls">
+              {step.calls.map((call, idx) => (
+                <div className="thinking-call" key={call.id || idx}>
+                  <Tag color={call.status === 'completed' ? 'green' : 'red'}>{call.status === 'completed' ? '完成' : '失败'}</Tag>
+                  <span className="thinking-call-name">{algorithmName(call.name)}</span>
+                  <code className="thinking-call-args">{JSON.stringify(call.arguments || {})}</code>
+                  {call.error && <span className="thinking-call-err">· {call.error}</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>,
+  }]} />;
 }
 
 function QualityResult({ report }: { report: any }) {
@@ -132,19 +175,89 @@ function Evidence({ answer }: { answer: Answer }) {
     const split = item.split_counts || item.time_split?.after || (counts ? { train: counts.train_ratings, validation: counts.validation_ratings, test: counts.test_ratings } : undefined);
     return [`${dataVersion}:${rule}:${t1}:${t2}`, { data_version: dataVersion, rule_version: rule, boundaries: { T1: t1, T2: t2 }, split_counts: split }];
   })).values()];
-  return <Collapse className="evidence" items={[{ key: 'evidence', label: '分析依据', children: <>
+  return <Collapse className="evidence" items={[{ key: 'evidence', label: '分析依据与版本明细', children: <>
     {contexts.map((item: any) => <Descriptions key={item.data_version} size="small" column={1} title="时间切分与规则" items={[{ key: 'rule', label: '规则', children: item.rule_version }, { key: 't1', label: 'T1', children: item.boundaries.T1 }, { key: 't2', label: 'T2', children: item.boundaries.T2 }, { key: 'split', label: '训练 / 验证 / 测试', children: [item.split_counts?.train, item.split_counts?.validation, item.split_counts?.test].map(count).join(' / ') }]} />)}
-    {answer.experiment_id && <Tag color="blue">实验版本：{versionTime(answer.experiment_id)}</Tag>}
-    {answer.data_version && <Tag>数据版本：{answer.data_version}</Tag>}
-    {answer.tool_calls?.length ? <Collapse items={[{ key: 'calls', label: `工具调用（${answer.tool_calls.length}）`, children: <pre>{JSON.stringify(answer.tool_calls, null, 2)}</pre> }]} /> : null}
+    {answer.experiment_id && <Tag color="blue">关联实验：{answer.experiment_id}（{versionTime(answer.experiment_id)}）</Tag>}
+    {answer.data_version && <Tag>清洗版本：{answer.data_version}</Tag>}
+    {answer.tool_calls?.length ? <Collapse items={[{ key: 'calls', label: `原始工具调用 JSON（${answer.tool_calls.length}）`, children: <pre>{JSON.stringify(answer.tool_calls, null, 2)}</pre> }]} /> : null}
   </> }]} />;
 }
 
-function AnswerCard({ answer, isLast, running, onPrompt, onInspectNode }: {
+function UserMessage({ message, index, busy, onResend }: {
+  message: SessionMessage;
+  index: number;
+  busy?: boolean;
+  onResend?: (truncateIndex: number, content: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(message.content || '');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setDraft(message.content || '');
+    setEditing(false);
+  }, [message.content]);
+
+  const copyPrompt = async () => {
+    if (!message.content || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Ignore clipboard failure.
+    }
+  };
+
+  const submitEdit = () => {
+    const trimmed = draft.trim();
+    if (!trimmed || busy || !onResend) return;
+    setEditing(false);
+    onResend(index, trimmed);
+  };
+
+  return <article className="message">
+    <div className="message-meta">
+      <span>你</span>
+      {message.created_at && <span className="msg-time">{when(message.created_at)}</span>}
+      <span className="msg-actions">
+        {message.content && (
+          <Tooltip title={copied ? '已复制' : '复制提问'}>
+            <Button type="text" size="small" className="msg-action-btn" icon={copied ? <CheckOutlined /> : <CopyOutlined />} onClick={copyPrompt} aria-label="复制提问" />
+          </Tooltip>
+        )}
+        {onResend && (
+          <Tooltip title="修改问题并从此处重新生成">
+            <Button type="text" size="small" className="msg-action-btn" icon={<EditOutlined />} disabled={busy} onClick={() => { setDraft(message.content || ''); setEditing((v) => !v); }} aria-label="修改重问" />
+          </Tooltip>
+        )}
+      </span>
+    </div>
+    {editing ? (
+      <div className="inline-edit">
+        <Input.TextArea value={draft} onChange={(e) => setDraft(e.target.value)} autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} />
+        <div className="inline-edit-actions">
+          <span className="inline-edit-hint">提交后将替换此轮及之后的旧结果</span>
+          <Button size="small" onClick={() => setEditing(false)}>取消</Button>
+          <Button size="small" type="primary" onClick={submitEdit} disabled={!draft.trim() || busy}>保存并重问</Button>
+        </div>
+      </div>
+    ) : (
+      <div className="user-text">{message.content}</div>
+    )}
+  </article>;
+}
+
+function AnswerCard({ answer, createdAt, prevUserIndex, prevUserContent, isLast, running, busy, onPrompt, onResend, onInspectNode }: {
   answer: Answer;
+  createdAt?: string;
+  prevUserIndex?: number;
+  prevUserContent?: string;
   isLast: boolean;
   running?: boolean;
+  busy?: boolean;
   onPrompt?: (prompt: string) => void;
+  onResend?: (truncateIndex: number, content: string) => void;
   onInspectNode?: (nodeId: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -160,22 +273,30 @@ function AnswerCard({ answer, isLast, running, onPrompt, onInspectNode }: {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      // Clipboard may be unavailable in restricted contexts.
+      // Ignore clipboard failure.
     }
   };
 
   return <article className="message assistant-message">
     <div className="message-meta">
       <span>MovieLens Agent</span>
-      {answer.experiment_id && <Tag>{versionTime(answer.experiment_id)}</Tag>}
+      {createdAt && <span className="msg-time">{when(createdAt)}</span>}
       {answer.status === 'partial' && <Tag color="orange">部分完成</Tag>}
       {answer.status === 'failed' && <Tag color="red">分析未完成</Tag>}
-      {textToCopy && (
-        <Tooltip title={copied ? '已复制' : '复制结论'}>
-          <Button type="text" size="small" className="msg-action-btn" icon={copied ? <CheckOutlined /> : <CopyOutlined />} onClick={copySummary} aria-label="复制结论" />
-        </Tooltip>
-      )}
+      <span className="msg-actions">
+        {textToCopy && (
+          <Tooltip title={copied ? '已复制' : '复制结论'}>
+            <Button type="text" size="small" className="msg-action-btn" icon={copied ? <CheckOutlined /> : <CopyOutlined />} onClick={copySummary} aria-label="复制结论" />
+          </Tooltip>
+        )}
+        {onResend && prevUserIndex !== undefined && prevUserContent && (
+          <Tooltip title="基于此提问重新生成">
+            <Button type="text" size="small" className="msg-action-btn" icon={<ReloadOutlined />} disabled={busy} onClick={() => onResend(prevUserIndex, prevUserContent)} aria-label="重新生成" />
+          </Tooltip>
+        )}
+      </span>
     </div>
+    <ThinkingBox answer={answer} />
     {answer.error && <Typography.Paragraph type="danger">{answer.error}</Typography.Paragraph>}
     {prose(answer.summary)}{prose(answer.explanation)}
     {groups.map(({ task, results }, index) => <section className="result-section" key={`${task}-${index}`}>
@@ -202,12 +323,13 @@ function AnswerCard({ answer, isLast, running, onPrompt, onInspectNode }: {
   </article>;
 }
 
-export default function MessageView({ sessionId, messages, running, onPrompt, onReusePrompt, onInspectNode }: {
+export default function MessageView({ sessionId, messages, running, busy, onPrompt, onResend, onInspectNode }: {
   sessionId?: string;
   messages: SessionMessage[];
   running?: string;
+  busy?: boolean;
   onPrompt?: (prompt: string) => void;
-  onReusePrompt?: (prompt: string) => void;
+  onResend?: (truncateIndex: number, content: string) => void;
   onInspectNode?: (nodeId: string) => void;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
@@ -238,19 +360,21 @@ export default function MessageView({ sessionId, messages, running, onPrompt, on
 
   return <div className="conversation-inner">
     {messages.map((message, index) => message.role === 'user' ? (
-      <article className="message" key={`${index}-user`}>
-        <div className="message-meta">
-          <span>你</span>
-          {message.content && onReusePrompt && (
-            <Tooltip title="填入输入框修改重问">
-              <Button type="text" size="small" className="msg-action-btn" icon={<EditOutlined />} onClick={() => onReusePrompt(message.content || '')} aria-label="填入输入框" />
-            </Tooltip>
-          )}
-        </div>
-        <div className="user-text">{message.content}</div>
-      </article>
+      <UserMessage key={`${sessionId || 'new'}-${index}-user`} message={message} index={index} busy={busy} onResend={onResend} />
     ) : (
-      <AnswerCard key={`${index}-assistant`} answer={message.answer || {}} isLast={index === messages.length - 1} running={Boolean(running)} onPrompt={onPrompt} onInspectNode={onInspectNode} />
+      <AnswerCard
+        key={`${sessionId || 'new'}-${index}-assistant`}
+        answer={message.answer || {}}
+        createdAt={message.created_at}
+        prevUserIndex={index > 0 && messages[index - 1]?.role === 'user' ? index - 1 : undefined}
+        prevUserContent={index > 0 && messages[index - 1]?.role === 'user' ? messages[index - 1]?.content : undefined}
+        isLast={index === messages.length - 1}
+        running={Boolean(running)}
+        busy={busy}
+        onPrompt={onPrompt}
+        onResend={onResend}
+        onInspectNode={onInspectNode}
+      />
     ))}
     {running && <div className="running-card" role="status"><Spin size="small" /><span>{running}</span></div>}
     <div ref={endRef} />
