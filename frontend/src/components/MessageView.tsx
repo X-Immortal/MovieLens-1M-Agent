@@ -64,9 +64,10 @@ function resultGroups(answer: Answer) {
   return all.filter((group) => group.task !== 'graph' || group.results.some((item) => item.available === false));
 }
 
-function ThinkingBox({ steps, durationMs, live, startedAt, stage }: {
+function ThinkingBox({ steps, durationMs, thinkingEnabled, live, startedAt, stage }: {
   steps: ThinkingStep[];
   durationMs?: number;
+  thinkingEnabled?: boolean;
   live?: boolean;
   startedAt?: number;
   stage?: string;
@@ -97,7 +98,11 @@ function ThinkingBox({ steps, durationMs, live, startedAt, stage }: {
     }
   }, [live, latestRound, latestReasoning]);
 
-  if (!steps.length && !live) return null;
+  if (!steps.length && !live) {
+    if (thinkingEnabled === false || (thinkingEnabled === undefined && durationMs === undefined)) return null;
+    const sec = durationMs !== undefined ? ` · 用时 ${(durationMs / 1000).toFixed(1)}s` : '';
+    return <div className="thinking-empty-note"><BulbOutlined /><span>已完成思考{sec}（本次直接作答，模型未展开思维链）</span></div>;
+  }
   const hasReasoning = steps.some((step) => Boolean(step.reasoning?.trim()));
   const totalCalls = steps.reduce((acc, step) => acc + (step.calls?.length || 0), 0);
   const durationLabel = live
@@ -366,7 +371,7 @@ function AnswerCard({ answer, createdAt, prevUserIndex, prevUserContent, isLast,
         )}
       </span>
     </div>
-    <ThinkingBox steps={steps} durationMs={answer.duration_ms} />
+    <ThinkingBox steps={steps} durationMs={answer.duration_ms} thinkingEnabled={answer.thinking_enabled} />
     {answer.error && <Typography.Paragraph type="danger">{answer.error}</Typography.Paragraph>}
     {prose(answer.summary)}{prose(answer.explanation)}
     {groups.map(({ task, results }, index) => <section className="result-section" key={`${task}-${index}`}>

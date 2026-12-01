@@ -261,7 +261,8 @@ class MovieLensAgent:
                         thinking_steps.append({"round": round_no, "reasoning": reasoning, "note": "", "calls": []})
                     history.append(message)
                     duration_ms = round((time.monotonic() - started_at) * 1000)
-                    return self._answer(results, trace, content, thinking_steps=thinking_steps, duration_ms=duration_ms)
+                    return self._answer(results, trace, content, thinking_steps=thinking_steps,
+                                        duration_ms=duration_ms, thinking_enabled=thinking)
                 if final_round:
                     raise LLMError("已达到连续工具调用上限，请缩小问题范围后重试。")
                 if not isinstance(calls, list) or len(calls) > 12:
@@ -313,11 +314,13 @@ class MovieLensAgent:
             error = str(exc)
             history.append({"role": "assistant", "content": error})
             duration_ms = round((time.monotonic() - started_at) * 1000)
-            return self._answer(results, trace, "", error, thinking_steps=thinking_steps, duration_ms=duration_ms)
+            return self._answer(results, trace, "", error, thinking_steps=thinking_steps,
+                                duration_ms=duration_ms, thinking_enabled=thinking)
 
     @staticmethod
     def _answer(results: list[dict], trace: list[dict], content: str, error: str | None = None,
-                *, thinking_steps: list[dict] | None = None, duration_ms: int | None = None) -> dict:
+                *, thinking_steps: list[dict] | None = None, duration_ms: int | None = None,
+                thinking_enabled: bool | None = None) -> dict:
         tasks = {result["task"] for result in results}
         failed = error or any(call["status"] != "completed" for call in trace)
         answer = {"status": ("partial" if results else "failed") if failed else "completed",
@@ -328,6 +331,8 @@ class MovieLensAgent:
             answer["thinking_steps"] = thinking_steps
         if duration_ms is not None:
             answer["duration_ms"] = duration_ms
+        if thinking_enabled is not None:
+            answer["thinking_enabled"] = thinking_enabled
         if error:
             answer["error"] = error
         for key in ("experiment_id", "data_version"):

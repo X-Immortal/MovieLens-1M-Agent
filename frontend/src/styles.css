@@ -212,6 +212,7 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .context-chip.ok .context-dot { background: #389e64; }
 .context-chip.warn .context-dot { background: #d9822b; }
 .thinking-box { position: relative; margin: 4px 0 12px; border: 1px solid #d9e6ef; border-radius: 10px; background: #f8fbfd; overflow: hidden; }
+.thinking-empty-note { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 12px; padding: 5px 10px; border: 1px solid #e2ebf1; border-radius: 8px; background: #fafcfe; color: var(--muted); font-size: 12px; }
 .thinking-box.is-live { border-color: #93bed7; background: linear-gradient(180deg, #f2f8fc 0%, #f8fbfd 100%); box-shadow: 0 2px 10px rgba(28, 87, 120, 0.06); }
 .thinking-box.is-live::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, #2d87b5, #6bc2e3, transparent); background-size: 200% 100%; animation: thinking-flow 1.4s linear infinite; }
 .thinking-box .ant-collapse-header { padding: 9px 12px !important; }

@@ -26,6 +26,7 @@ export type Answer = Record<string, any> & {
   results?: any[];
   thinking_steps?: ThinkingStep[];
   duration_ms?: number;
+  thinking_enabled?: boolean;
 };
 export type Job = {
   job_id?: string;
