@@ -1,5 +1,7 @@
-import { Collapse, Descriptions, Table, Tag, Typography } from 'antd';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Button, Collapse, Descriptions, Spin, Table, Tag, Tooltip, Typography } from 'antd';
+import { CheckOutlined, CopyOutlined, EditOutlined } from '@ant-design/icons';
 import ScatterPlot from './ScatterPlot';
 import { GraphStatusResult, LinkResult, MiningResult, RecommendationResult } from './GraphResults';
 import { algorithmName, count, num, pct, versionTime } from '../format';
@@ -20,6 +22,16 @@ const welcomePrompts = [
   { tag: '降维对比 · 迭代二', prompt: '比较 PCA 与 SVD 的二维降维结果。' },
   { tag: '数据质量 · 迭代一', prompt: '清洗前后的数据质量有什么变化？' },
 ];
+
+const followUpsByTask: Record<string, string[]> = {
+  recommendation: ['仅用 User-User 推荐 5 部，排除动作片', '改用 Item-Item 推荐 5 部并说明依据'],
+  mining: ['改用 Louvain 算法按模块度最大化发现社区', '把社区数改成 6 个再比较一次'],
+  link: ['用随机游走从 Matrix (2571) 出发找出最相关电影', '列出 Drama 主题最相关的 5 部电影'],
+  classification: ['查看逻辑回归与决策树的全部测试集指标'],
+  clustering: ['查看用户 1 与用户 2 在两种聚类中的分布差异'],
+  reduction: ['对比 PCA 与 SVD 在前二维上的方差保留比例'],
+  quality: ['展示清洗后训练、验证、测试集的时间边界与计数'],
+};
 
 function prose(text?: string) {
   if (!text?.trim()) return null;
@@ -128,10 +140,42 @@ function Evidence({ answer }: { answer: Answer }) {
   </> }]} />;
 }
 
-function AnswerCard({ answer, onInspectNode }: { answer: Answer; onInspectNode?: (nodeId: string) => void }) {
+function AnswerCard({ answer, isLast, running, onPrompt, onInspectNode }: {
+  answer: Answer;
+  isLast: boolean;
+  running?: boolean;
+  onPrompt?: (prompt: string) => void;
+  onInspectNode?: (nodeId: string) => void;
+}) {
+  const [copied, setCopied] = useState(false);
   const groups = resultGroups(answer);
+  const textToCopy = [answer.summary, answer.explanation].filter(Boolean).join('\n\n');
+  const mainTask = groups.find((g) => g.task !== 'graph')?.task || answer.task || '';
+  const followUps = isLast && !running ? (followUpsByTask[mainTask] || []) : [];
+
+  const copySummary = async () => {
+    if (!textToCopy || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts.
+    }
+  };
+
   return <article className="message assistant-message">
-    <div className="message-meta"><span>MovieLens Agent</span>{answer.experiment_id && <Tag>{versionTime(answer.experiment_id)}</Tag>}{answer.status === 'partial' && <Tag color="orange">部分完成</Tag>}{answer.status === 'failed' && <Tag color="red">分析未完成</Tag>}</div>
+    <div className="message-meta">
+      <span>MovieLens Agent</span>
+      {answer.experiment_id && <Tag>{versionTime(answer.experiment_id)}</Tag>}
+      {answer.status === 'partial' && <Tag color="orange">部分完成</Tag>}
+      {answer.status === 'failed' && <Tag color="red">分析未完成</Tag>}
+      {textToCopy && (
+        <Tooltip title={copied ? '已复制' : '复制结论'}>
+          <Button type="text" size="small" className="msg-action-btn" icon={copied ? <CheckOutlined /> : <CopyOutlined />} onClick={copySummary} aria-label="复制结论" />
+        </Tooltip>
+      )}
+    </div>
     {answer.error && <Typography.Paragraph type="danger">{answer.error}</Typography.Paragraph>}
     {prose(answer.summary)}{prose(answer.explanation)}
     {groups.map(({ task, results }, index) => <section className="result-section" key={`${task}-${index}`}>
@@ -147,15 +191,38 @@ function AnswerCard({ answer, onInspectNode }: { answer: Answer; onInspectNode?:
       {!['quality', 'classification', 'clustering', 'reduction', 'history', 'graph', 'recommendation', 'mining', 'link'].includes(task) && <RawDetails data={results} />}
     </section>)}
     <Evidence answer={answer} />
+    {followUps.length > 0 && (
+      <div className="followups">
+        <span className="followups-label">继续追问：</span>
+        {followUps.map((prompt) => (
+          <button key={prompt} type="button" className="followup-btn" onClick={() => onPrompt?.(prompt)}>{prompt}</button>
+        ))}
+      </div>
+    )}
   </article>;
 }
 
-export default function MessageView({ messages, running, onPrompt, onInspectNode }: {
+export default function MessageView({ sessionId, messages, running, onPrompt, onReusePrompt, onInspectNode }: {
+  sessionId?: string;
   messages: SessionMessage[];
   running?: string;
   onPrompt?: (prompt: string) => void;
+  onReusePrompt?: (prompt: string) => void;
   onInspectNode?: (nodeId: string) => void;
 }) {
+  const endRef = useRef<HTMLDivElement>(null);
+  const trackerRef = useRef<{ sessionId?: string; count: number }>({ sessionId, count: messages.length });
+
+  useEffect(() => {
+    const prev = trackerRef.current;
+    const sameSession = prev.sessionId === sessionId;
+    const grew = messages.length > prev.count;
+    trackerRef.current = { sessionId, count: messages.length };
+    if ((sameSession && grew) || running) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [sessionId, messages.length, running]);
+
   if (!messages.length && !running) return <section className="welcome">
     <h2>想了解电影评分的哪一面？</h2>
     <p>覆盖数据清洗质量、评分预测、群体降维，以及基于知识图谱的推荐、社区发现与链接分析。</p>
@@ -168,5 +235,24 @@ export default function MessageView({ messages, running, onPrompt, onInspectNode
       ))}
     </div>
   </section>;
-  return <div className="conversation-inner">{messages.map((message, index) => message.role === 'user' ? <article className="message" key={`${index}-user`}><div className="message-meta">你</div><div className="user-text">{message.content}</div></article> : <AnswerCard key={`${index}-assistant`} answer={message.answer || {}} onInspectNode={onInspectNode} />)}{running && <div className="running" role="status">{running}</div>}</div>;
+
+  return <div className="conversation-inner">
+    {messages.map((message, index) => message.role === 'user' ? (
+      <article className="message" key={`${index}-user`}>
+        <div className="message-meta">
+          <span>你</span>
+          {message.content && onReusePrompt && (
+            <Tooltip title="填入输入框修改重问">
+              <Button type="text" size="small" className="msg-action-btn" icon={<EditOutlined />} onClick={() => onReusePrompt(message.content || '')} aria-label="填入输入框" />
+            </Tooltip>
+          )}
+        </div>
+        <div className="user-text">{message.content}</div>
+      </article>
+    ) : (
+      <AnswerCard key={`${index}-assistant`} answer={message.answer || {}} isLast={index === messages.length - 1} running={Boolean(running)} onPrompt={onPrompt} onInspectNode={onInspectNode} />
+    ))}
+    {running && <div className="running-card" role="status"><Spin size="small" /><span>{running}</span></div>}
+    <div ref={endRef} />
+  </div>;
 }

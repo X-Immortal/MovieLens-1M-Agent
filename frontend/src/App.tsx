@@ -101,8 +101,20 @@ export default function App() {
         )}
         <Button className="analysis-button" type="default" icon={<FolderOpenOutlined />} onClick={() => setWorkspaceOpen((value) => !value)} aria-expanded={workspaceOpen}>分析资料</Button>
       </Header>
-      {bootstrap && (bootstrap.version_errors?.length || !bootstrap.deepseek_configured || !bootstrap.graph?.available) ? <div className="setup-notice">{[...(bootstrap.version_errors || []), !bootstrap.deepseek_configured ? '请配置 DeepSeek API 后再开始分析。' : '', !bootstrap.graph?.available ? '知识图谱尚未构建，推荐、图挖掘与链接分析需先在右侧“分析资料”构建图谱。' : ''].filter(Boolean).join(' ')}</div> : null}
-      <Content className="conversation" aria-busy={Boolean(job)}><MessageView messages={session?.messages || []} running={job ? runningText : undefined} onPrompt={sendPrompt} onInspectNode={openGraph} /></Content>
+      {bootstrap && (bootstrap.version_errors?.length || !bootstrap.deepseek_configured || !bootstrap.graph?.available || (bootstrap.graph?.available && !bootstrap.graph?.matches_selection)) ? (
+        <div className="setup-notice">
+          {[
+            ...(bootstrap.version_errors || []),
+            !bootstrap.deepseek_configured ? '请配置 DeepSeek API 后再开始分析。' : '',
+            !bootstrap.graph?.available ? '知识图谱尚未构建，推荐、图挖掘与链接分析需先构建图谱。' : '',
+            bootstrap.graph?.available && !bootstrap.graph?.matches_selection ? '当前知识图谱与所选清洗数据/实验不一致，请重建图谱。' : '',
+          ].filter(Boolean).join(' ')}
+          {(!bootstrap.graph?.available || !bootstrap.graph?.matches_selection) && (
+            <button type="button" className="notice-link" onClick={() => setWorkspaceOpen(true)}>打开分析资料</button>
+          )}
+        </div>
+      ) : null}
+      <Content className="conversation" aria-busy={Boolean(job)}><MessageView sessionId={session?.id} messages={session?.messages || []} running={job ? runningText : undefined} onPrompt={sendPrompt} onReusePrompt={(text) => setInput(text)} onInspectNode={openGraph} /></Content>
       <div className="composer-wrap"><div className="composer">
         <Input.TextArea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown} placeholder="输入你的分析问题…" autoSize={{ minRows: 1, maxRows: 5 }} maxLength={4000} disabled={Boolean(job) || busy} />
         <div className="composer-footer"><span className="composer-hint">Enter 发送 · Shift+Enter 换行</span><Button type="primary" shape="circle" aria-label="发送" title="发送" icon={<SendOutlined />} onClick={() => sendPrompt()} loading={busy} disabled={!input.trim() || Boolean(job)} /></div>

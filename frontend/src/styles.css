@@ -123,7 +123,7 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .compact-table .ant-table-tbody > tr > td { padding: 11px 12px; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); vertical-align: top; }
 .compact-table .ant-table-tbody > tr:last-child > td { border-bottom: 0; }
 .compact-table .ant-table-tbody > tr:hover > td { background: #f8fafb; }
-.evidence { margin-top: 18px; border-top: 1px solid var(--line); border-bottom: 0; background: transparent; }
+.evidence { margin-top: 18px; background: #fbfcfd; border-color: var(--line); }
 .evidence .ant-collapse-item { border: 0; }
 .evidence .ant-collapse-header { min-height: 44px; padding: 12px 0 !important; color: var(--accent) !important; font-size: 13px; font-weight: 500; }
 .evidence .ant-collapse-content { border: 0; background: transparent; }
@@ -179,3 +179,18 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .node-link { font-size: inherit; text-align: left; }
 .node-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 760px) { .prompt-grid { grid-template-columns: 1fr; } }
+
+.notice-link { margin-left: 10px; padding: 0; border: 0; background: transparent; color: var(--accent); font-weight: 600; text-decoration: underline; }
+.algo-tabs .ant-tabs-nav { margin-bottom: 10px; }
+.algo-all { display: flex; flex-direction: column; gap: 22px; }
+.subgraph-wrap { margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfd; overflow: hidden; }
+.subgraph-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 8px 12px; border-bottom: 1px solid #e7edf2; color: var(--muted); font-size: 12px; }
+.subgraph-plot { width: 100%; height: 320px; }
+.nowrap { white-space: nowrap; }
+.msg-action-btn { color: var(--muted) !important; margin-left: auto; }
+.msg-action-btn:hover { color: var(--accent) !important; background: #eef4f8 !important; }
+.followups { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.followups-label { color: var(--muted); font-size: 12px; }
+.followup-btn { padding: 4px 10px; border: 1px solid #c9d8e3; border-radius: 999px; background: #f8fbfd; color: var(--accent); font-size: 12px; line-height: 1.5; transition: border-color .15s ease, background .15s ease; }
+.followup-btn:hover { border-color: var(--accent); background: #ebf3f8; }
+.running-card { display: inline-flex; align-items: center; gap: 10px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 10px; background: #f8fbfd; color: var(--muted); font-size: 14px; }
