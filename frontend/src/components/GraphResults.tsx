@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Collapse, Descriptions, Table, Tabs, Tag, Typography } from 'antd';
+import { Button, Collapse, Descriptions, Modal, Table, Tabs, Tag, Typography } from 'antd';
+import { FullscreenOutlined } from '@ant-design/icons';
 import * as echarts from 'echarts/core';
 import { GraphChart } from 'echarts/charts';
 import { TooltipComponent } from 'echarts/components';
+import { LabelLayout } from 'echarts/features';
 import { CanvasRenderer } from 'echarts/renderers';
 import { algorithmName, count, num, pct, when } from '../format';
 
-echarts.use([GraphChart, TooltipComponent, CanvasRenderer]);
+echarts.use([GraphChart, TooltipComponent, LabelLayout, CanvasRenderer]);
 
 const { Text, Title } = Typography;
 const palette = ['#247c9b', '#e1a466', '#70a77d', '#9c83b5', '#bf6f7b', '#7d93bd', '#a6a060', '#619e9c'];
@@ -47,69 +49,113 @@ function AlgorithmTabs({ entries }: { entries: { key: string; label: string; con
   />;
 }
 
+function mountSubgraphChart(
+  el: HTMLDivElement,
+  graph: any,
+  expanded: boolean,
+  onInspectNode?: (nodeId: string) => void,
+) {
+  const chart = echarts.init(el);
+  const nodeIds = new Set<string>(graph.nodes.map((node: any) => String(node.id)));
+  const edges = (graph.edges || []).filter((edge: any) => nodeIds.has(String(edge.source)) && nodeIds.has(String(edge.target)));
+  const deg = new Map<string, number>();
+  for (const edge of edges) {
+    const s = String(edge.source);
+    const t = String(edge.target);
+    deg.set(s, (deg.get(s) || 0) + 1);
+    deg.set(t, (deg.get(t) || 0) + 1);
+  }
+  const hubIds = new Set(
+    [...deg.entries()].sort((a, b) => b[1] - a[1]).slice(0, expanded ? 30 : 8).map(([id]) => id),
+  );
+  chart.setOption({
+    animation: expanded,
+    tooltip: { formatter: (params: any) => params.dataType === 'edge' ? '' : `${params.data?.title || params.data?.name || ''}（点击查看图谱）` },
+    series: [{
+      type: 'graph', layout: 'force', roam: true, draggable: true,
+      zoom: expanded ? 0.88 : 1,
+      force: {
+        initLayout: 'circular',
+        repulsion: expanded ? 210 : 120,
+        edgeLength: expanded ? [60, 108] : 48,
+        gravity: expanded ? 0.14 : 0.2,
+      },
+      label: { position: 'right', fontSize: expanded ? 11 : 10, color: '#2b4456', width: 130, overflow: 'truncate' },
+      labelLayout: { hideOverlap: true },
+      lineStyle: { width: 0.9, opacity: 0.36, color: '#8ba3ad' },
+      emphasis: { focus: 'adjacency', label: { show: true, fontSize: 12, formatter: (params: any) => params.data?.title || params.data?.name || '' } },
+      data: graph.nodes.map((node: any) => {
+        const id = String(node.id);
+        const d = deg.get(id) || 1;
+        return {
+          name: id,
+          title: node.title,
+          symbolSize: (expanded ? 11 : 8) + Math.min(expanded ? 10 : 8, d),
+          label: { show: expanded || hubIds.has(id), formatter: node.title },
+          itemStyle: { color: palette[Math.abs(Number(node.community) || 0) % palette.length], opacity: 0.9 },
+        };
+      }),
+      edges: edges.map((edge: any) => ({ source: String(edge.source), target: String(edge.target) })),
+    }],
+  });
+  chart.on('click', (params: any) => {
+    if (params.dataType === 'node' && params.data?.name && onInspectNode) {
+      onInspectNode(`movie:${params.data.name}`);
+    }
+  });
+  const observer = new ResizeObserver(() => chart.resize());
+  observer.observe(el);
+  return () => { observer.disconnect(); chart.dispose(); };
+}
+
 function SubgraphChart({ graph, onInspectNode }: { graph: any } & InspectProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [modalEl, setModalEl] = useState<HTMLDivElement | null>(null);
   const communities = [...new Set<number>((graph?.nodes || []).map((n: any) => Number(n.community)))].filter((c) => c >= 0);
 
   useEffect(() => {
     if (!ref.current || !graph?.nodes?.length) return;
-    const chart = echarts.init(ref.current);
-    const nodeIds = new Set<string>(graph.nodes.map((node: any) => String(node.id)));
-    const edges = (graph.edges || []).filter((edge: any) => nodeIds.has(String(edge.source)) && nodeIds.has(String(edge.target)));
-    const deg = new Map<string, number>();
-    for (const edge of edges) {
-      const s = String(edge.source);
-      const t = String(edge.target);
-      deg.set(s, (deg.get(s) || 0) + 1);
-      deg.set(t, (deg.get(t) || 0) + 1);
-    }
-    const hubIds = new Set(
-      [...deg.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id]) => id),
-    );
-    chart.setOption({
-      animation: false,
-      tooltip: { formatter: (params: any) => params.dataType === 'edge' ? '' : `${params.data?.title || params.data?.name || ''}（点击查看图谱）` },
-      series: [{
-        type: 'graph', layout: 'force', roam: true, draggable: true,
-        force: { repulsion: 95, edgeLength: 44, gravity: 0.22 },
-        label: { position: 'right', fontSize: 10, color: '#2b4456' },
-        lineStyle: { width: 0.9, opacity: 0.36, color: '#8ba3ad' },
-        emphasis: { focus: 'adjacency', label: { show: true, fontSize: 11, formatter: (params: any) => params.data?.title || params.data?.name || '' } },
-        data: graph.nodes.map((node: any) => {
-          const id = String(node.id);
-          const d = deg.get(id) || 1;
-          return {
-            name: id,
-            title: node.title,
-            symbolSize: 8 + Math.min(8, d),
-            label: { show: hubIds.has(id), formatter: node.title },
-            itemStyle: { color: palette[Math.abs(Number(node.community) || 0) % palette.length], opacity: 0.9 },
-          };
-        }),
-        edges: edges.map((edge: any) => ({ source: String(edge.source), target: String(edge.target) })),
-      }],
-    });
-    chart.on('click', (params: any) => {
-      if (params.dataType === 'node' && params.data?.name && onInspectNode) {
-        onInspectNode(`movie:${params.data.name}`);
-      }
-    });
-    const observer = new ResizeObserver(() => chart.resize());
-    observer.observe(ref.current);
-    return () => { observer.disconnect(); chart.dispose(); };
+    return mountSubgraphChart(ref.current, graph, false, onInspectNode);
   }, [graph, onInspectNode]);
+
+  useEffect(() => {
+    if (!expanded || !modalEl || !graph?.nodes?.length) return;
+    return mountSubgraphChart(modalEl, graph, true, (nodeId) => {
+      setExpanded(false);
+      onInspectNode?.(nodeId);
+    });
+  }, [expanded, modalEl, graph, onInspectNode]);
+
+  const legendItems = communities.map((cid) => (
+    <span key={cid} className="legend-item">
+      <span className="legend-dot" style={{ background: palette[Math.abs(cid) % palette.length] }} />
+      社区 {cid}
+    </span>
+  ));
 
   return <div className="subgraph-wrap">
     <div className="subgraph-legend">
-      {communities.map((cid) => (
-        <span key={cid} className="legend-item">
-          <span className="legend-dot" style={{ background: palette[Math.abs(cid) % palette.length] }} />
-          社区 {cid}
-        </span>
-      ))}
+      {legendItems}
       <span className="legend-tip">前三个社区代表性子图 · 滚轮缩放 / 点击节点跳转图谱浏览器</span>
+      <Button size="small" icon={<FullscreenOutlined />} onClick={() => setExpanded(true)}>放大全屏</Button>
     </div>
     <div className="subgraph-plot" ref={ref} role="img" aria-label="代表性子图" />
+    <Modal
+      open={expanded}
+      onCancel={() => setExpanded(false)}
+      footer={null}
+      className="graph-modal-full"
+      width="100vw"
+      title="代表性社区子图"
+      destroyOnClose
+    >
+      <div className="subgraph-legend subgraph-legend-modal">
+        {legendItems}
+        <span className="legend-tip">滚轮缩放 / 拖拽节点或画布 / 点击电影节点打开邻域图谱</span>
+      </div>
+      <div className="subgraph-modal-plot" ref={setModalEl} role="img" aria-label="代表性社区子图全屏视图" />
+    </Modal>
   </div>;
 }
 

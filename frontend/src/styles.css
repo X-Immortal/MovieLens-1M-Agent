@@ -226,5 +226,19 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .thinking-call-name { font-weight: 600; color: var(--ink); }
 .thinking-call-args { padding: 1px 6px; border-radius: 4px; background: #eef3f7; color: #465d70; font-size: 11.5px; }
 .thinking-call-err { color: #b9382f; }
+.graph-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.graph-view-tools { margin-left: auto; }
+.graph-modal-full { max-width: 100vw !important; top: 0 !important; padding-bottom: 0 !important; margin: 0 !important; }
+.graph-modal-full .ant-modal-container { height: 100vh; display: flex; flex-direction: column; border-radius: 0 !important; }
+.graph-modal-full .ant-modal-content { height: 100vh; display: flex; flex-direction: column; border-radius: 0 !important; }
+.graph-modal-full .ant-modal-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.graph-modal-full .graph-browser { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.graph-modal-full .graph-canvas-row { flex: 1; min-height: 0; }
+.graph-modal-full .graph-canvas { height: 100%; max-height: none; }
+.graph-modal-full .graph-detail { max-height: 100%; }
+.subgraph-legend-modal { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; background: #fbfcfd; }
+.subgraph-modal-plot { flex: 1; min-height: 520px; width: 100%; border: 1px solid #e1e6eb; border-radius: 8px; background: #fbfcfd; }
+.scatter-modal-plot { flex: 1; min-height: 500px; width: 100%; }
+.plot-actions { display: inline-flex; align-items: center; gap: 10px; }
 @media (max-width: 1220px) { .resizer-right { display: none; } }
 @media (max-width: 900px) { .history-sider, .resizer-left { display: none; } .mobile-button { display: inline-flex; } }
