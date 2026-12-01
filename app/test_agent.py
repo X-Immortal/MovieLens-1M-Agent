@@ -107,6 +107,8 @@ class AgentConversationTests(unittest.TestCase):
         self.assertEqual(answer["summary"], "根据工具结果回答")
         self.assertEqual(json.loads(client.requests[1][0][-1]["content"])["positive_probability"], 0.81)
         self.assertEqual(history[1]["reasoning_content"], "provider continuation field")
+        self.assertEqual(answer["thinking_steps"][0]["reasoning"], "provider continuation field")
+        self.assertEqual(answer["thinking_steps"][0]["calls"][0]["name"], "decision_tree")
         self.assertEqual([message["role"] for message in history],
                          ["user", "assistant", "tool", "assistant", "tool", "assistant"])
 
@@ -242,7 +244,38 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(restored[0]["content"], "用户一会喜欢吗")
             restored.append(saying("changed"))
             self.assertEqual(len(session["llm_messages"]), 2)
+            self.assertIn("created_at", session["messages"][0])
             self.assertEqual(conversation_history({"messages": []}), [])
+
+    def test_truncate_index_rebuilds_history_and_timestamps(self):
+        with TemporaryDirectory() as temporary, patch.object(web_server, "SESSIONS", Path(temporary)), patch.dict(web_server.JOBS, {}, clear=True):
+            session_id = "b" * 32
+            web_server.save_session({
+                "id": session_id,
+                "title": "旧标题",
+                "messages": [
+                    {"role": "user", "content": "旧问题1", "created_at": "2026-12-01T00:00:00Z"},
+                    {"role": "assistant", "answer": {"summary": "旧回答1", "results": []}},
+                    {"role": "user", "content": "旧问题2", "created_at": "2026-12-01T00:01:00Z"},
+                    {"role": "assistant", "answer": {"summary": "旧回答2", "results": []}},
+                ],
+                "llm_messages": [{"role": "user", "content": "stale"}],
+            })
+            session = web_server.get_session(session_id)
+            session["messages"] = session["messages"][:2]
+            session.pop("llm_messages", None)
+            web_server.save_session(session)
+            history = conversation_history(session)
+            self.assertEqual(len(history), 2)
+            self.assertEqual(history[0]["content"], "旧问题1")
+            web_server.JOBS["job2"] = {"state": "running"}
+            client = ScriptedClient(saying("重新回答2"))
+            with patch.object(web_server, "MovieLensAgent", return_value=MovieLensAgent(client)):
+                web_server.do_agent("job2", session_id, "新问题2", history, web_server.STORE.selection(), thinking=False)
+            updated = web_server.get_session(session_id)
+            self.assertEqual(len(updated["messages"]), 3)
+            self.assertEqual(updated["messages"][-1]["answer"]["summary"], "重新回答2")
+            self.assertIn("created_at", updated["messages"][-1])
 
     def test_legacy_session_keeps_question_and_real_results(self):
         session = {"messages": [{"role": "user", "content": "用户一"},

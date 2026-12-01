@@ -58,14 +58,23 @@ class DeepSeekClient:
         self.base_url = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
         self.model = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat")
 
-    def complete(self, messages: list[dict], *, tools: list[dict], tool_choice: str = "auto") -> dict:
+    def complete(self, messages: list[dict], *, tools: list[dict], tool_choice: str = "auto",
+                 thinking: bool = False) -> dict:
         if not self.api_key:
             raise LLMError("未配置 DEEPSEEK_API_KEY。请在 .env 中配置后重建服务容器，再使用自然语言分析。")
         url = self.base_url
         if not url.endswith("/chat/completions"):
             url += "/chat/completions"
-        body = json.dumps({"model": self.model, "temperature": 0, "thinking": {"type": "disabled"},
-                           "messages": messages, "tools": tools, "tool_choice": tool_choice}).encode()
+        payload_dict: dict = {
+            "model": self.model,
+            "thinking": {"type": "enabled" if thinking else "disabled"},
+            "messages": messages,
+            "tools": tools,
+            "tool_choice": tool_choice,
+        }
+        if not thinking:
+            payload_dict["temperature"] = 0
+        body = json.dumps(payload_dict).encode()
         request = urllib.request.Request(url, data=body, method="POST",
                                          headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"})
         try:
@@ -121,7 +130,8 @@ class MovieLensAgent:
         self.llm = llm or DeepSeekClient()
 
     def run(self, request: str, messages: list[dict] | None = None,
-            on_tool: Callable[[str], None] | None = None, *, selection: Selection | None = None) -> dict:
+            on_tool: Callable[[str], None] | None = None, *, selection: Selection | None = None,
+            thinking: bool = True) -> dict:
         selection = selection or STORE.selection()
         history = messages if messages is not None else []
         # Trim at user-turn boundaries, never between a tool call and its reply.
@@ -129,7 +139,7 @@ class MovieLensAgent:
         if len(starts) >= MAX_HISTORY_TURNS:
             del history[:starts[-(MAX_HISTORY_TURNS - 1)]]
         history.append({"role": "user", "content": request})
-        results, trace = [], []
+        results, trace, thinking_steps = [], [], []
         try:
             for round_index in range(MAX_TOOL_ROUNDS + 1):
                 final_round = round_index == MAX_TOOL_ROUNDS
@@ -137,16 +147,26 @@ class MovieLensAgent:
                                   "。算法查询使用 experiment_id 及其训练数据，质量查询使用 clean_task_id。"
                                   "历史结果可能属于其他版本；回答当前版本的数值时，必须取得该版本的工具结果。"
                                   "用户可在分析资料中手动切换版本；训练和清洗完成后保留已有选择。")
-                prompt = [{"role": "system", "content": SYSTEM_PROMPT + version_prompt}, *history]
+                last_user = max((idx for idx, item in enumerate(history) if item.get("role") == "user"), default=0)
+                outbound = [
+                    {k: v for k, v in item.items() if k != "reasoning_content"} if idx < last_user else item
+                    for idx, item in enumerate(history)
+                ]
+                prompt = [{"role": "system", "content": SYSTEM_PROMPT + version_prompt}, *outbound]
                 message = self.llm.complete(prompt, tools=TOOL_DEFINITIONS,
-                                            tool_choice="none" if final_round else "auto")
+                                            tool_choice="none" if final_round else "auto",
+                                            thinking=thinking)
                 calls = message.get("tool_calls") or []
+                reasoning = (message.get("reasoning_content") or "").strip()
+                note = (message.get("content") or "").strip() if calls else ""
                 if not calls:
                     content = message.get("content")
                     if not isinstance(content, str) or not content.strip():
                         raise LLMError("DeepSeek 未返回回答或工具调用，请重试。")
+                    if reasoning:
+                        thinking_steps.append({"round": round_index + 1, "reasoning": reasoning, "note": "", "calls": []})
                     history.append(message)
-                    return self._answer(results, trace, content)
+                    return self._answer(results, trace, content, thinking_steps=thinking_steps)
                 if final_round:
                     raise LLMError("已达到连续工具调用上限，请缩小问题范围后重试。")
                 if not isinstance(calls, list) or len(calls) > 12:
@@ -161,6 +181,7 @@ class MovieLensAgent:
                         raise LLMError("DeepSeek 返回了无效的工具调用格式。")
                     ids.add(call["id"])
                 history.append(message)
+                round_calls = []
                 for call in calls:
                     name = call["function"]["name"]
                     arguments = call["function"]["arguments"]
@@ -173,26 +194,38 @@ class MovieLensAgent:
                             selection = replace(selection, clean_task_id=result["task_id"])
                     except (ToolError, PipelineError, OSError, ValueError, TypeError, KeyError) as exc:
                         result = {"status": "failed", "tool": name, "error": str(exc)}
-                    trace.append({"id": call["id"], "name": name, "arguments": arguments,
-                                  "status": result["status"], **({"error": result["error"]} if result.get("error") else {})})
+                    call_record = {"id": call["id"], "name": name, "arguments": arguments,
+                                   "status": result["status"], **({"error": result["error"]} if result.get("error") else {})}
+                    trace.append(call_record)
+                    round_calls.append(call_record)
                     if result["status"] == "completed":
                         results.append(result)
                     history.append({"role": "tool", "tool_call_id": call["id"],
                                     "content": json.dumps(model_result(result), ensure_ascii=False, allow_nan=False)})
+                if reasoning or note or round_calls:
+                    thinking_steps.append({
+                        "round": round_index + 1,
+                        "reasoning": reasoning,
+                        "note": note,
+                        "calls": round_calls,
+                    })
             raise LLMError("工具调用结束后未收到回答。")
         except LLMError as exc:
             error = str(exc)
             history.append({"role": "assistant", "content": error})
-            return self._answer(results, trace, "", error)
+            return self._answer(results, trace, "", error, thinking_steps=thinking_steps)
 
     @staticmethod
-    def _answer(results: list[dict], trace: list[dict], content: str, error: str | None = None) -> dict:
+    def _answer(results: list[dict], trace: list[dict], content: str, error: str | None = None,
+                *, thinking_steps: list[dict] | None = None) -> dict:
         tasks = {result["task"] for result in results}
         failed = error or any(call["status"] != "completed" for call in trace)
         answer = {"status": ("partial" if results else "failed") if failed else "completed",
                   "task": next(iter(tasks)) if len(tasks) == 1 else "mixed" if tasks else "conversation",
                   "tools": list(dict.fromkeys(call["name"] for call in trace)), "results": results,
                   "summary": content, "tool_calls": trace, "routing_source": "deepseek"}
+        if thinking_steps:
+            answer["thinking_steps"] = thinking_steps
         if error:
             answer["error"] = error
         for key in ("experiment_id", "data_version"):

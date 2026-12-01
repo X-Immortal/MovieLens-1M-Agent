@@ -97,18 +97,24 @@ def current_stage(job: dict) -> str:
         return job["stage"]
 
 
-def do_agent(job_id: str, session_id: str, prompt: str, messages: list[dict], selection: Selection) -> None:
+def do_agent(job_id: str, session_id: str, prompt: str, messages: list[dict], selection: Selection,
+             *, thinking: bool = True) -> None:
     def on_tool(name: str) -> None:
         with LOCK:
             JOBS[job_id].update(stage=f"正在执行 {name}", is_clean=name == "hadoop_streaming")
 
     try:
-        answer = MovieLensAgent().run(prompt, messages, on_tool, selection=selection)
+        answer = MovieLensAgent().run(prompt, messages, on_tool, selection=selection, thinking=thinking)
         with LOCK:
             session = get_session(session_id)
             if session is None:
                 raise FileNotFoundError("会话文件不存在。")
-            session["messages"].append({"role": "assistant", "answer": answer, "selection": selection.to_dict()})
+            session["messages"].append({
+                "role": "assistant",
+                "answer": answer,
+                "selection": selection.to_dict(),
+                "created_at": datetime.now(UTC).isoformat(),
+            })
             session["llm_messages"] = messages
             save_session(session)
             JOBS[job_id].update(state="completed", answer=answer)
@@ -301,6 +307,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(prompt, str) or not 0 < len(prompt.strip()) <= 4000:
                 self.json(400, {"error": "请输入 1 至 4000 字的分析问题。"})
                 return
+            truncate_index = payload.get("truncate_index")
+            thinking = bool(payload.get("thinking", True))
             with LOCK:
                 session = get_session(session_id)
                 if session is None:
@@ -310,9 +318,22 @@ class Handler(BaseHTTPRequestHandler):
                        for job in JOBS.values()):
                     self.json(409, {"error": "此会话仍有分析任务在运行。"})
                     return
+                if truncate_index is not None:
+                    if (not isinstance(truncate_index, int) or isinstance(truncate_index, bool)
+                            or not 0 <= truncate_index < len(session["messages"])
+                            or session["messages"][truncate_index].get("role") != "user"):
+                        self.json(400, {"error": "无效的重问消息位置。"})
+                        return
+                    session["messages"] = session["messages"][:truncate_index]
+                    session.pop("llm_messages", None)
                 selection = STORE.selection()
                 messages = conversation_history(session)
-                session["messages"].append({"role": "user", "content": prompt.strip(), "selection": selection.to_dict()})
+                session["messages"].append({
+                    "role": "user",
+                    "content": prompt.strip(),
+                    "selection": selection.to_dict(),
+                    "created_at": datetime.now(UTC).isoformat(),
+                })
                 if len(session["messages"]) == 1:
                     session["title"] = prompt.strip()[:28]
                 save_session(session)
@@ -320,7 +341,7 @@ class Handler(BaseHTTPRequestHandler):
                 JOBS[job_id] = {"id": job_id, "state": "running", "kind": "agent",
                                 "session_id": session_id, "stage": "正在调用 Agent 与分析工具",
                                 "started_at": time.time(), "is_clean": False}
-                POOL.submit(do_agent, job_id, session_id, prompt.strip(), messages, selection)
+                POOL.submit(do_agent, job_id, session_id, prompt.strip(), messages, selection, thinking=thinking)
             self.json(202, {"job_id": job_id})
         elif path == "/api/train":
             try:
