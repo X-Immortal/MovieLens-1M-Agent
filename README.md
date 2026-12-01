@@ -1,6 +1,6 @@
 # MovieLens 1M 数据分析 Agent
 
-系统使用 Hadoop Streaming 清洗数据并评估五维质量，在统一时间切分上训练分类、聚类和降维模型。DeepSeek 通过 Tool Calling 选择工具、生成参数；Python 校验并执行工具，再将结果返回模型解释。网页支持连续追问、会话管理、算法对照和报告下载。
+系统使用 Hadoop Streaming 清洗数据并评估五维质量，在统一时间切分上训练分类、聚类和降维模型；迭代三在此基础上构建电影知识图谱，提供推荐、图挖掘和链接分析工具。DeepSeek 通过 Tool Calling 选择工具、生成参数；Python 校验并执行工具，再将结果返回模型解释。网页支持连续追问、会话管理、算法对照、图谱浏览和报告下载。
 
 ## 准备与启动
 
@@ -45,6 +45,10 @@ Vite 开发服务器会把 `/api` 和 `/health` 请求转发到 `localhost:8501`
 | 聚类 | 比较用户 1、2、3 在两种聚类算法中的归属。 | K-Means 与层次聚类的群体、画像和偏好摘要 |
 | 降维 | 比较 PCA 与 SVD 的二维降维结果。 | 坐标图、方差比例、重构误差、聚类对照与资源开销 |
 | 数据质量 | 清洗前后的数据质量有什么变化？ | 五维评分、数据处置计数、异常原因与数据样例 |
+| 推荐 | 为 UserID 1 推荐 10 部电影，排除恐怖片 | UUCF 与 IICF 的排序、分数、邻居/相似电影证据和图谱版本 |
+| 图挖掘 | 发现电影社区，分成 8 个，比较两种算法 | K-Means 与 Ward 层次聚类的社区、模块度、轮廓系数和代表子图 |
+| 链接分析 | 列出前 10 部最重要的电影 | PageRank 与随机游走的排序、收敛、耗时和分数含义 |
+| 知识图谱 | 查看知识图谱状态 / 浏览用户 1 的图谱 | 图谱版本、实体与关系、覆盖率、校验与三列子图 |
 
 在同一会话中可以继续问“同一个用户和电影，换成决策树”“为什么这两个概率不同”。展开“分析依据”查看参数、版本、时间切分和工具调用；“分析资料”提供报告及数据文件下载，散点图下方可下载 PNG。
 
@@ -69,6 +73,10 @@ Vite 开发服务器会把 `/api` 和 `/health` 请求转发到 `localhost:8501`
 | `quality_report` | 读取清洗报告与样例 |
 | `experiment_history` | 读取实验版本与指标摘要 |
 | `hadoop_streaming` | 按 `rule_version=default-v1` 执行清洗与评分 |
+| `graph_status` | 图谱版本、实体/关系数量、覆盖率、校验与当前选择一致性 |
+| `recommend_uu`、`recommend_ii` | `user_id`、`limit`、`exclude_genres`；返回推荐、分数与图谱证据路径 |
+| `mine_kmeans`、`mine_hierarchical`、`mine_louvain` | `clusters`、`limit`、`focus_movie_id`；返回社区、模块度、轮廓系数与子图 |
+| `link_pagerank`、`link_random_walk`、`link_tspr` | `limit`、`damping`，可选 `seed_movie_id` 或 `topic`；返回排序、收敛与耗时 |
 
 完整参数 Schema 见 [ml_tools.py](app/ml_tools.py)。用户未指定算法时，每类任务对照两种算法。查询使用已登记模型；未保存的维数或群数返回明确状态。保留阈值用于检查已有方差比例，用户集合用于查询已有归属与坐标。清洗工具只响应明确的执行请求。
 
@@ -101,6 +109,8 @@ docker compose run --rm --no-deps movielens-agent python3 /app/ml_experiment.py 
 | `runtime/datasets/<task_id>/` | 三张清洗数据表、`report.json` 与 `rejected/` 异常记录 |
 | `runtime/experiments/<experiment_id>/` | `models/` 模型、`tables/` 分析表与快照、`report.json` |
 | `runtime/jobs/<task_id>/` | 任务状态、`logs/` 日志、`work/` Hadoop 中间文件 |
+| `runtime/graphs/<graph_id>/` | 图谱实体、评分、类型、相似边与 `report.json` |
+| `runtime/state/graph.json` | 当前登记的知识图谱版本 |
 | `runtime/sessions/` | 会话消息与工具调用记录 |
 | `runtime/state/selection.json` | 当前选择的清洗版本和分析实验 |
 | `runtime/archive/` | 迁移前的索引、报告副本及历史回归记录 |
@@ -115,12 +125,16 @@ docker compose run --rm --no-deps movielens-agent python3 /app/ml_experiment.py 
 | `app/pipeline.py`、`app/hadoop_jobs/` | Hadoop 清洗和质量评估 |
 | `app/ml_experiment.py` | 特征构造、六种算法训练与评价 |
 | `app/ml_tools.py`、`app/agent.py` | 工具参数校验、保存结果查询和 LLM 工具调用循环 |
+| `app/kg.py` | 知识图谱构建、校验、来源记录与版本登记 |
+| `app/kg_tools.py` | 推荐、图挖掘、链接分析与图谱邻居查询 |
 | `app/workspace.py` | 版本摘要和固定版本的下载资源 |
 | `app/web_server.py` | HTTP、会话和后台任务调度 |
 | `frontend/src/App.tsx` | 页面布局、会话流程和消息提交 |
 | `frontend/src/components/MessageView.tsx` | Agent 回答、算法结果和分析依据展示 |
 | `frontend/src/components/WorkspacePanel.tsx` | 版本选择、训练进度和报告下载 |
 | `frontend/src/components/ScatterPlot.tsx` | ECharts 降维散点图与 PNG 下载 |
+| `frontend/src/components/GraphResults.tsx` | 推荐证据、社区与子图、链接排序、共同数据基础 |
+| `frontend/src/components/GraphBrowser.tsx` | 用户—电影—类型三列图谱浏览与实体详情 |
 | `frontend/src/api.ts` | Axios API 请求封装 |
 | `app/migrate_runtime.py` | 旧运行目录迁移 |
 
@@ -129,7 +143,7 @@ docker compose run --rm --no-deps movielens-agent python3 /app/ml_experiment.py 
 协议和会话检查不调用外部模型；算法检查需要完成清洗与训练：
 
 ```bash
-docker compose exec -T movielens-agent python3 -m unittest -v test_agent test_iteration2 test_sessions test_versions
+docker compose exec -T movielens-agent python3 -m unittest -v test_agent test_iteration2 test_iteration3 test_sessions test_versions
 curl -fsS http://localhost:8501/health
 ```
 
@@ -139,6 +153,8 @@ curl -fsS http://localhost:8501/health
 docker compose exec -T -e RUN_LIVE_AGENT_TESTS=1 movielens-agent python3 -m unittest -v test_agent_live
 ```
 
+- [迭代三设计与结果](docs/迭代三_知识图谱与任务Agent.md)
+- [迭代三实现说明与变更清单](docs/迭代三_实现说明与变更清单.md)
 - [演示步骤](docs/迭代二快捷检查与演示.md)
 - [交付检查记录](DELIVERY_CHECKLIST.md)
 - [提交说明](提交说明.md)

@@ -23,6 +23,7 @@ export type Bootstrap = {
   model_ready?: boolean;
   deepseek_configured?: boolean;
   version_errors?: string[];
+  graph?: any;
   artifacts: any[];
   sessions: SessionSummary[];
 };

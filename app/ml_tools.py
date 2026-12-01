@@ -10,6 +10,9 @@ from typing import Literal
 import joblib
 import pandas as pd
 from jsonschema import Draft202012Validator, ValidationError
+from kg import active_graph, graph_summary
+from kg_tools import KG_TOOLS, KG_TOOL_TASKS, execute_kg_tool
+from kg_tools import TOOL_DEFINITIONS as KG_TOOL_DEFINITIONS
 from ml_experiment import (
     artifact_path,
     feature_frame,
@@ -259,13 +262,15 @@ def list_experiments() -> list[dict]:
     return history
 
 
-Task = Literal["classification", "clustering", "reduction", "quality", "history", "mixed", "conversation"]
+Task = Literal["classification", "clustering", "reduction", "quality", "history", "mixed", "conversation",
+               "graph", "recommendation", "mining", "link"]
 TOOL_TASKS: dict[str, Task] = {
     "logistic_regression": "classification", "decision_tree": "classification",
     "kmeans": "clustering", "agglomerative": "clustering",
     "pca": "reduction", "truncated_svd": "reduction",
     "quality_report": "quality", "hadoop_streaming": "quality", "experiment_history": "history",
 }
+TOOL_TASKS.update(KG_TOOL_TASKS)
 USER_ID = {"type": "integer", "minimum": 1, "description": "MovieLens 用户编号。"}
 USER_IDS = {"type": "array", "items": USER_ID, "minItems": 1, "uniqueItems": True,
             "description": "查询这些用户在已保存模型中的结果。"}
@@ -318,7 +323,7 @@ TOOL_DEFINITIONS = [
         "type": "object", "properties": {"rule_version": {"type": "string", "enum": ["default-v1"]}},
         "required": ["rule_version"], "additionalProperties": False,
     }),
-]
+] + KG_TOOL_DEFINITIONS
 TOOL_VALIDATORS = {item["function"]["name"]: Draft202012Validator(item["function"]["parameters"])
                    for item in TOOL_DEFINITIONS}
 
@@ -333,6 +338,13 @@ def execute_tool(name: str, arguments: dict, *, selection: Selection | None = No
     except ValidationError as exc:
         field = ".".join(str(part) for part in exc.absolute_path) or "参数"
         raise ToolError(f"{name} 的 {field} 无效：{exc.message}") from exc
+    if name in KG_TOOLS:
+        result = execute_kg_tool(name, arguments)
+        status = "completed" if result.get("available", True) else "unavailable"
+        current = active_graph()
+        if current is not None and name != "graph_status":
+            result = {**result, "graph_basis": graph_summary(current[0])}
+        return {"status": status, **result, "tool": name, "task": KG_TOOL_TASKS[name]}
     if selection is not None and name in TOOLS and selection.experiment_id is None:
         raise ToolError("尚未选择分析实验，请先训练或选择已有实验。")
     experiment_id = selection.experiment_id if selection else None

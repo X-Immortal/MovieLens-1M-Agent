@@ -147,3 +147,8 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+
+.graph-controls { margin-bottom: 8px; }
+.graph-canvas-row { display: flex; gap: 12px; }
+.graph-canvas { flex: 1 1 auto; height: 520px; border: 1px solid #e1e6eb; border-radius: 8px; background: #fbfcfd; }
+.graph-detail { width: 300px; flex: 0 0 300px; max-height: 520px; overflow: auto; border-left: 1px solid #e1e6eb; padding-left: 12px; }

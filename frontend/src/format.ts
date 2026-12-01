@@ -8,6 +8,15 @@ export const algorithmNames: Record<string, string> = {
   quality_report: '质量报告',
   hadoop_streaming: 'Hadoop 清洗',
   experiment_history: '实验记录',
+  graph_status: '图谱状态',
+  recommend_uu: 'User-User 协同过滤',
+  recommend_ii: 'Item-Item 协同过滤',
+  mine_louvain: 'Louvain 社区发现',
+  mine_kmeans: '节点相似度 K-Means',
+  mine_hierarchical: 'Ward 层次聚类',
+  link_pagerank: 'PageRank',
+  link_tspr: '主题敏感 PageRank',
+  link_random_walk: '随机游走',
 };
 
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });

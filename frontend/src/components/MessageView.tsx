@@ -1,6 +1,7 @@
 import { Collapse, Descriptions, Table, Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import ScatterPlot from './ScatterPlot';
+import { GraphStatusResult, LinkResult, MiningResult, RecommendationResult } from './GraphResults';
 import { algorithmName, count, fileSize, num, pct, versionTime } from '../format';
 import { Answer, SessionMessage } from '../types';
 
@@ -116,7 +117,11 @@ function AnswerCard({ answer }: { answer: Answer }) {
       {task === 'clustering' && <ClusteringResult results={results} />}
       {task === 'reduction' && <ReductionResult results={results} />}
       {task === 'history' && <HistoryResult results={results.flatMap((item) => item.experiments || [item])} />}
-      {!['quality', 'classification', 'clustering', 'reduction', 'history'].includes(task) && <RawDetails data={results} />}
+      {task === 'graph' && <GraphStatusResult results={results} />}
+      {task === 'recommendation' && <RecommendationResult results={results} />}
+      {task === 'mining' && <MiningResult results={results} />}
+      {task === 'link' && <LinkResult results={results} />}
+      {!['quality', 'classification', 'clustering', 'reduction', 'history', 'graph', 'recommendation', 'mining', 'link'].includes(task) && <RawDetails data={results} />}
     </section>)}
     <Evidence answer={answer} />
   </article>;

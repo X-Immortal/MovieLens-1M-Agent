@@ -1,0 +1,315 @@
+"""迭代三：电影领域知识图谱的构建、校验与版本存储。
+
+图谱只使用训练期（时间戳 <= T1）的清洗数据，以及迭代二的用户画像/群体/降维结果。
+每个图谱版本保存在 runtime/graphs/<graph_id>/，并登记到 runtime/state/graph.json。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy import sparse
+
+from versions import RUNTIME, STORE, VersionError, read_json, write_json
+
+BUILDER_VERSION = "kg-builder-v1"
+GRAPH_CONFIG = {
+    "high_rating": 4,
+    "min_support": 5,
+    "top_k": 20,
+    "similarity": "jaccard",
+    "rating_tables": ["users", "movies", "ratings"],
+}
+
+
+class GraphError(ValueError):
+    pass
+
+
+def graphs_root() -> Path:
+    return RUNTIME / "graphs"
+
+
+def state_path() -> Path:
+    return RUNTIME / "state" / "graph.json"
+
+
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _read_dat(path: Path, names: list[str]) -> pd.DataFrame:
+    return pd.read_csv(path, sep="::", engine="python", names=names, dtype=str)
+
+
+def _report_path(graph_id: str) -> Path:
+    return graphs_root() / graph_id / "report.json"
+
+
+def graph_report(graph_id: str) -> tuple[dict, Path]:
+    if not graph_id or any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for ch in graph_id.lower()):
+        raise GraphError("图谱版本编号无效。")
+    path = _report_path(graph_id)
+    try:
+        report = read_json(path)
+    except (OSError, ValueError) as exc:
+        raise GraphError("知识图谱报告缺失，请先构建图谱。") from exc
+    if report.get("status") != "completed":
+        raise GraphError("知识图谱尚未构建完成。")
+    return report, path.parent
+
+
+def active_graph() -> tuple[dict, Path] | None:
+    try:
+        state = read_json(state_path())
+    except (OSError, ValueError):
+        return None
+    try:
+        return graph_report(state.get("graph_id", ""))
+    except GraphError:
+        return None
+
+
+def graph_summary(report: dict) -> dict:
+    return {
+        "graph_id": report["graph_id"],
+        "built_at": report["built_at"],
+        "builder_version": report["builder_version"],
+        "source": report["source"],
+        "counts": report["counts"],
+        "coverage": report["coverage"],
+        "validation": report["validation"],
+        "config": report["config"],
+    }
+
+
+def _clean_frames(clean_report: dict) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    try:
+        paths = {name: clean_report["cleaning"][name]["clean_file"] for name in ("users", "movies", "ratings")}
+    except KeyError as exc:
+        raise GraphError("清洗报告缺少用户、电影或评分文件。") from exc
+    users = _read_dat(STORE.artifact_path(paths["users"]), ["UserID", "Gender", "Age", "Occupation", "Zip"])
+    movies = _read_dat(STORE.artifact_path(paths["movies"]), ["MovieID", "Title", "Genres"])
+    ratings = _read_dat(STORE.artifact_path(paths["ratings"]), ["UserID", "MovieID", "Rating", "Timestamp"])
+    for frame, columns in ((users, ["UserID"]), (movies, ["MovieID"]), (ratings, ["UserID", "MovieID"])):
+        for column in columns:
+            frame[column] = pd.to_numeric(frame[column], errors="coerce").astype("Int64")
+    ratings["Rating"] = pd.to_numeric(ratings["Rating"], errors="coerce")
+    ratings["Timestamp"] = pd.to_numeric(ratings["Timestamp"], errors="coerce").astype("Int64")
+    ratings = ratings.dropna(subset=["UserID", "MovieID", "Rating", "Timestamp"]).copy()
+    ratings["Rating"] = ratings["Rating"].astype(int)
+    ratings["Timestamp"] = ratings["Timestamp"].astype("int64")
+    return users, movies, ratings
+
+
+def _profile_frames(experiment_report: dict, directory: Path) -> dict[str, pd.DataFrame]:
+    tables = directory / "tables"
+    frames: dict[str, pd.DataFrame] = {}
+    for name in ("user_profiles", "kmeans_assignments", "agglomerative_assignments",
+                 "pca_coordinates", "truncated_svd_coordinates"):
+        path = tables / f"{name}.csv"
+        if path.is_file():
+            frames[name] = pd.read_csv(path)
+    return frames
+
+
+def _movie_similarity(ratings: pd.DataFrame, movie_ids: pd.Index, config: dict) -> pd.DataFrame:
+    """高分共评上的 Jaccard 相似度，支撑数 >= min_support，每部电影保留 top_k 邻居。"""
+    binary = ratings[ratings.Rating >= config["high_rating"]]
+    movie_index = {int(movie): pos for pos, movie in enumerate(movie_ids)}
+    user_index = {int(user): pos for pos, user in enumerate(sorted(binary.UserID.unique()))}
+    rows = binary.MovieID.map(movie_index)
+    cols = binary.UserID.map(user_index)
+    valid = rows.notna() & cols.notna()
+    matrix = sparse.csr_matrix(
+        (np.ones(int(valid.sum()), dtype=np.float32), (rows[valid].astype(int), cols[valid].astype(int))),
+        shape=(len(movie_ids), len(user_index)),
+    )
+    co = (matrix @ matrix.T).tocsr()
+    degree = np.asarray(matrix.sum(axis=1)).ravel()
+
+    edges = []
+    for i in range(len(movie_ids)):
+        row = co.getrow(i)
+        if row.nnz == 0:
+            continue
+        js = row.indices
+        support = row.data.astype(np.float32)
+        keep = (js != i) & (support >= config["min_support"])
+        if not keep.any():
+            continue
+        js, support = js[keep], support[keep]
+        weight = support / (degree[i] + degree[js] - support)
+        order = np.argsort(-weight)[: config["top_k"]]
+        for pos in order:
+            j = int(js[pos])
+            if j <= i:
+                continue
+            edges.append((int(movie_ids[i]), int(movie_ids[j]), float(weight[pos]), int(support[pos])))
+    frame = pd.DataFrame(edges, columns=["MovieID", "NeighborID", "Weight", "Support"])
+    if frame.empty:
+        return frame
+    reverse = frame.rename(columns={"MovieID": "NeighborID", "NeighborID": "MovieID"})
+    return pd.concat([frame, reverse[frame.columns]], ignore_index=True).drop_duplicates(
+        subset=["MovieID", "NeighborID"]).reset_index(drop=True)
+
+
+def build_graph(clean_task_id: str | None = None, experiment_id: str | None = None) -> dict:
+    started = time.time()
+    try:
+        clean = STORE.clean(clean_task_id)
+        experiment, directory = STORE.experiment(experiment_id)
+    except VersionError as exc:
+        raise GraphError(str(exc)) from exc
+    if experiment["source_task_id"] != clean["task_id"]:
+        raise GraphError("实验的训练来源与所选清洗数据不一致，不能构建图谱。")
+    if experiment["boundaries"] != clean["boundaries"]:
+        raise GraphError("实验与清洗数据的时间边界不一致。")
+    t1 = int(clean["boundaries"]["T1_epoch"])
+
+    users, movies, all_ratings = _clean_frames(clean)
+    ratings = all_ratings[all_ratings.Timestamp <= t1].copy()
+    if ratings.empty:
+        raise GraphError("训练期没有可用评分，无法构建图谱。")
+
+    known_users = set(users.UserID.dropna().astype(int))
+    known_movies = set(movies.MovieID.dropna().astype(int))
+    unknown_users = int((~ratings.UserID.astype(int).isin(known_users)).sum())
+    unknown_movies = int((~ratings.MovieID.astype(int).isin(known_movies)).sum())
+    if unknown_users or unknown_movies:
+        raise GraphError(f"评分引用了不存在的实体：用户 {unknown_users} 条、电影 {unknown_movies} 条。")
+
+    movies = movies[movies.MovieID.notna()].copy()
+    movies["MovieID"] = movies.MovieID.astype(int)
+    movies["Title"] = movies.Title.fillna("")
+    movies["Genres"] = movies.Genres.fillna("")
+    genre_pairs = []
+    for movie_id, value in zip(movies.MovieID, movies.Genres):
+        for genre in [item for item in str(value).split("|") if item]:
+            genre_pairs.append((movie_id, genre))
+    movie_genres = pd.DataFrame(genre_pairs, columns=["MovieID", "Genre"]).drop_duplicates()
+    genres = pd.Index(sorted(movie_genres.Genre.unique()))
+    if len(genres) == 0:
+        raise GraphError("电影数据缺少类型字段，无法构建知识图谱。")
+
+    profiles = _profile_frames(experiment, directory)
+    user_attrs = users[["UserID", "Gender", "Age", "Occupation", "Zip"]].copy()
+    user_attrs["UserID"] = user_attrs.UserID.astype(int)
+    if "kmeans_assignments" in profiles:
+        user_attrs = user_attrs.merge(
+            profiles["kmeans_assignments"].rename(columns={"cluster": "ClusterKMeans"}), on="UserID", how="left")
+    if "agglomerative_assignments" in profiles:
+        user_attrs = user_attrs.merge(
+            profiles["agglomerative_assignments"].rename(columns={"cluster": "ClusterAgglomerative"}), on="UserID", how="left")
+    for name, prefix in (("pca_coordinates", "PCA"), ("truncated_svd_coordinates", "SVD")):
+        if name in profiles:
+            frame = profiles[name]
+            columns = {column: f"{prefix}{index}" for index, column in enumerate(frame.columns)
+                       if column != "UserID" and not column.startswith("cluster")}
+            user_attrs = user_attrs.merge(frame[["UserID", *columns]].rename(columns=columns), on="UserID", how="left")
+
+    similar = _movie_similarity(ratings, pd.Index(sorted(known_movies)), GRAPH_CONFIG)
+    if similar.empty:
+        raise GraphError("高分共评不足以形成电影相似关系，请降低支撑数或检查训练期数据。")
+
+    movie_ids = set(ratings.MovieID.astype(int))
+    train_users = set(ratings.UserID.astype(int))
+    all_users = set(users.UserID.dropna().astype(int))
+    test_users = set(all_ratings.loc[all_ratings.Timestamp > t1, "UserID"].astype(int)) - train_users
+    split = clean.get("time_split", {}).get("after", {})
+    nodes = len(user_attrs) + len(movies) + len(genres)
+    edges = len(ratings) + len(movie_genres) + len(similar)
+
+    checks = []
+
+    def check(name: str, ok: bool, detail: str) -> None:
+        checks.append({"name": name, "ok": bool(ok), "detail": detail})
+
+    check("实体编号唯一", users.UserID.is_unique and movies.MovieID.is_unique, "用户与电影编号均唯一")
+    check("评分时间不晚于 T1", bool((ratings.Timestamp <= t1).all()), f"T1={t1}，最大时间戳 {int(ratings.Timestamp.max())}")
+    check("关系端点存在", unknown_users == 0 and unknown_movies == 0, "全部评分端点均存在于用户与电影实体")
+    check("电影类型覆盖", movies.Genres.str.len().gt(0).mean() >= 0.95,
+          f"{movies.Genres.str.len().gt(0).mean():.1%} 的电影带类型")
+    check("相似边对称", bool((similar.rename(columns={"MovieID": "NeighborID", "NeighborID": "MovieID"})
+                              .merge(similar, on=["MovieID", "NeighborID"]).shape[0] == len(similar))),
+          f"{len(similar)} 条相似边")
+    check("版本一致", experiment["source_task_id"] == clean["task_id"], "实验来源与清洗版本一致")
+    ok = all(item["ok"] for item in checks)
+
+    graph_id = f"kg-{clean['task_id']}-{experiment['experiment_id'][:8]}"
+    target = graphs_root() / graph_id
+    target.mkdir(parents=True, exist_ok=True)
+    user_attrs.to_csv(target / "users.csv", index=False)
+    movies[["MovieID", "Title", "Genres"]].to_csv(target / "movies.csv", index=False)
+    pd.DataFrame({"Genre": genres}).to_csv(target / "genres.csv", index=False)
+    ratings[["UserID", "MovieID", "Rating", "Timestamp"]].to_csv(target / "ratings.csv", index=False)
+    movie_genres.to_csv(target / "movie_genres.csv", index=False)
+    similar.to_csv(target / "similar.csv", index=False)
+
+    report = {
+        "status": "completed",
+        "graph_id": graph_id,
+        "builder_version": BUILDER_VERSION,
+        "built_at": _now(),
+        "seconds": round(time.time() - started, 3),
+        "source": {
+            "clean_task_id": clean["task_id"],
+            "cleaned_data_version": clean["cleaned_data_version"],
+            "rule_version": clean["rule_version"],
+            "experiment_id": experiment["experiment_id"],
+            "T1": clean["boundaries"]["T1"],
+            "T1_epoch": t1,
+            "T2": clean["boundaries"]["T2"],
+        },
+        "config": GRAPH_CONFIG,
+        "counts": {
+            "nodes": nodes, "edges": edges,
+            "users": len(user_attrs), "movies": len(movies), "genres": len(genres),
+            "ratings": len(ratings), "movie_genre_edges": len(movie_genres),
+            "similarity_edges": len(similar),
+            "rated_movies": len(movie_ids),
+            "train_ratings": len(ratings),
+            "validation_ratings": int(split.get("validation", 0)),
+            "test_ratings": int(split.get("test", 0)),
+            "users_with_train_ratings": len(train_users),
+            "movies_with_train_ratings": len(movie_ids),
+            "movies_without_train_ratings": len(known_movies - movie_ids),
+            "test_users_without_training": len(test_users),
+            "profiled_users": int(user_attrs["ClusterKMeans"].notna().sum()) if "ClusterKMeans" in user_attrs else 0,
+        },
+        "coverage": {
+            "movies_with_genre": float(movies.Genres.str.len().gt(0).mean()),
+            "users_with_cluster": float(user_attrs.get("ClusterKMeans", pd.Series(dtype=float)).notna().mean()),
+            "users_with_projection": float(user_attrs.filter(like="PCA1").shape[1] > 0),
+            "rated_movie_share": round(len(movie_ids) / max(len(movies), 1), 4),
+        },
+        "validation": {"ok": ok, "checks": checks, "anomalies": []},
+        "provenance": {
+            "users": "datasets/<clean_task_id>/users.dat",
+            "movies": "datasets/<clean_task_id>/movies.dat",
+            "ratings": "datasets/<clean_task_id>/ratings.dat",
+            "profiles": "experiments/<experiment_id>/tables/*.csv",
+            "train_cutoff": clean["boundaries"]["T1"],
+            "observed": ["users", "movies", "genres", "ratings", "movie_genres"],
+            "derived": ["user_cluster", "user_projection", "movie_similarity"],
+        },
+    }
+    write_json(target / "report.json", report)
+    write_json(state_path(), {"graph_id": graph_id, "built_at": report["built_at"]})
+    return report
+
+
+def ensure_graph() -> tuple[dict, Path]:
+    current = active_graph()
+    if current is None:
+        raise GraphError("知识图谱尚未构建，请先在“分析资料”中构建图谱。")
+    return current
+
+
+if __name__ == "__main__":
+    print(json.dumps(build_graph(), ensure_ascii=False, indent=2))

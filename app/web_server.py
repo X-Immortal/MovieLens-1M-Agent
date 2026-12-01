@@ -15,9 +15,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from agent import MovieLensAgent, conversation_history
+from kg import build_graph
+from kg_tools import ToolError, graph_neighbors, graph_status
 from versions import RUNTIME, STORE, Selection, VersionError
 from workspace import artifacts, overview, public_artifacts
 
@@ -65,6 +67,7 @@ def list_sessions() -> list[dict]:
 def bootstrap() -> dict:
     snapshot = overview(STORE)
     return {**snapshot, "sessions": list_sessions(),
+            "graph": graph_status(),
             "deepseek_configured": bool(os.environ.get("DEEPSEEK_API_KEY", "").strip()),
             "artifacts": public_artifacts(STORE, Selection(**snapshot["selection"]))}
 
@@ -109,6 +112,16 @@ def do_agent(job_id: str, session_id: str, prompt: str, messages: list[dict], se
             session["llm_messages"] = messages
             save_session(session)
             JOBS[job_id].update(state="completed", answer=answer)
+    except Exception as exc:  # noqa: BLE001 - Report background worker failures to job polling.
+        with LOCK:
+            JOBS[job_id].update(state="failed", error=str(exc))
+
+
+def do_graph(job_id: str) -> None:
+    try:
+        report = build_graph()
+        with LOCK:
+            JOBS[job_id].update(state="completed", stage="知识图谱构建完成", graph_id=report["graph_id"])
     except Exception as exc:  # noqa: BLE001 - Report background worker failures to job polling.
         with LOCK:
             JOBS[job_id].update(state="failed", error=str(exc))
@@ -169,6 +182,19 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(200, b"ok", "text/plain; charset=utf-8")
         elif path == "/api/bootstrap":
             self.json(200, bootstrap())
+        elif path == "/api/graph":
+            self.json(200, graph_status())
+        elif path == "/api/graph/neighbors":
+            query = parse_qs(urlsplit(self.path).query)
+            node = (query.get("node") or ["user:1"])[0]
+            try:
+                limit = max(10, min(120, int((query.get("limit") or ["60"])[0])))
+            except ValueError:
+                limit = 60
+            try:
+                self.json(200, graph_neighbors(node, limit))
+            except (ToolError, ValueError) as exc:
+                self.json(400, {"error": str(exc)})
         elif path.startswith("/api/sessions/"):
             session = get_session(path.rsplit("/", 1)[-1])
             self.json(200, {key: value for key, value in session.items() if key != "llm_messages"}) if session else self.json(404, {"error": "会话不存在。"})
@@ -245,7 +271,17 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, json.JSONDecodeError):
             self.json(400, {"error": "请求内容不是有效 JSON。"})
             return
-        if path == "/api/selection":
+        if path == "/api/graph/build":
+            with LOCK:
+                if any(job["state"] == "running" and job.get("kind") == "graph" for job in JOBS.values()):
+                    self.json(409, {"error": "知识图谱正在构建。"})
+                    return
+                job_id = uuid.uuid4().hex
+                JOBS[job_id] = {"id": job_id, "state": "running", "kind": "graph",
+                                "stage": "正在构建知识图谱", "started_at": time.time()}
+                POOL.submit(do_graph, job_id)
+            self.json(202, {"job_id": job_id})
+        elif path == "/api/selection":
             try:
                 if set(payload) != {"kind", "id"}:
                     raise VersionError("请选择要切换的版本。")
