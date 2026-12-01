@@ -20,6 +20,13 @@ const table = (titles: string[], rows: any[][], key: string) => (
          dataSource={rows.map((row) => Object.fromEntries(row.map((value, index) => [`c${index}`, value])))} />
 );
 
+type InspectProps = { onInspectNode?: (nodeId: string) => void };
+
+function NodeLink({ nodeId, label, onInspectNode }: { nodeId?: string; label: string; onInspectNode?: (nodeId: string) => void }) {
+  if (!nodeId || !onInspectNode) return <>{label}</>;
+  return <button type="button" className="link-button node-link" onClick={() => onInspectNode(nodeId)} title="在知识图谱浏览器中查看">{label}</button>;
+}
+
 function SubgraphChart({ graph }: { graph: any }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -77,28 +84,45 @@ export function GraphStatusResult({ results }: { results: any[] }) {
   </>;
 }
 
-function evidenceText(evidence: any): string {
-  const path = evidence.path || [];
-  if (evidence.type === 'neighbor_rating' && path.length >= 3) {
-    return `你与用户 ${evidence.user_id} 都评过《${evidence.shared_title || evidence.shared_movie}》（你 ${num(path[0].rating, 0)} 分、对方 ${num(path[1].rating, 0)} 分），对方给本片评 ${num(evidence.rating, 0)} 分`;
-  }
-  if (evidence.type === 'similar_movie' && path.length >= 2) {
-    const edge = path[1];
-    if (edge?.relation === 'CO_RATED') {
-      return `你给《${evidence.title}》评 ${num(evidence.user_rating, 0)} 分，与本片共评 ${count(edge.co_raters)} 次（MAD 相似度 ${num(evidence.similarity, 3)}）`;
-    }
-    return `你给《${evidence.title}》评 ${num(evidence.user_rating, 0)} 分，图谱相似边权重 ${num(edge?.weight, 3)}（MAD 相似度 ${num(evidence.similarity, 3)}）`;
-  }
-  return path.map((edge: any) => `${edge.from} →${edge.relation}→ ${edge.to}`).join('；');
+function EvidenceItems({ items, onInspectNode }: { items: any[]; onInspectNode?: (nodeId: string) => void }) {
+  if (!items?.length) return <Text type="secondary">图谱证据不足</Text>;
+  return <div className="evidence-list">
+    {items.map((evidence, idx) => {
+      const path = evidence.path || [];
+      if (evidence.type === 'neighbor_rating' && path.length >= 3) {
+        return <div className="evidence-item" key={idx}>
+          <Tag color="cyan">邻居评分</Tag>
+          <span>
+            <NodeLink nodeId={`user:${evidence.user_id}`} label={`用户 ${evidence.user_id}`} onInspectNode={onInspectNode} />
+            {' '}与你同评过《<NodeLink nodeId={evidence.shared_movie ? `movie:${evidence.shared_movie}` : undefined} label={evidence.shared_title || String(evidence.shared_movie)} onInspectNode={onInspectNode} />》（{num(path[0].rating, 0)}/{num(path[1].rating, 0)} 分），给本片 {num(evidence.rating, 0)} 分
+          </span>
+        </div>;
+      }
+      if (evidence.type === 'similar_movie' && path.length >= 2) {
+        const edge = path[1];
+        const isGraph = edge?.relation !== 'CO_RATED';
+        return <div className="evidence-item" key={idx}>
+          <Tag color={isGraph ? 'blue' : 'default'}>{isGraph ? '图谱相似边' : '共同评分'}</Tag>
+          <span>
+            你给《<NodeLink nodeId={evidence.movie_id ? `movie:${evidence.movie_id}` : undefined} label={evidence.title} onInspectNode={onInspectNode} />》评 {num(evidence.user_rating, 0)} 分，
+            {isGraph ? `图谱权重 ${num(edge?.weight, 3)}（MAD 相似度 ${num(evidence.similarity, 3)}）` : `共评 ${count(edge?.co_raters)} 次（MAD 相似度 ${num(evidence.similarity, 3)}）`}
+          </span>
+        </div>;
+      }
+      return <div className="evidence-item" key={idx}>{path.map((edge: any) => `${edge.from} →${edge.relation}→ ${edge.to}`).join('；')}</div>;
+    })}
+  </div>;
 }
 
 function DataBasis({ basis }: { basis: any }) {
   if (!basis) return null;
   const counts = basis.counts || {};
   const source = basis.source || {};
-  return <div className="data-basis">
-    <Title level={5}>共同数据基础 · {basis.graph_id}</Title>
-    <Descriptions size="small" column={3} items={[
+  const label = `共同数据基础 · ${basis.graph_id}（${count(counts.nodes)} 实体 / ${count(counts.edges)} 关系 · ${basis.validation?.ok ? '校验通过' : '未通过'} · 截止 ${String(source.T1 || '').slice(0, 10) || '—'}）`;
+  return <Collapse ghost className="data-basis-bar" items={[{
+    key: 'basis',
+    label,
+    children: <Descriptions size="small" column={3} items={[
       { key: 'entity', label: '实体', children: `用户 ${count(counts.users)} · 电影 ${count(counts.movies)} · 类型 ${count(counts.genres)}` },
       { key: 'relation', label: '关系', children: `评分 ${count(counts.ratings)} · 类型 ${count(counts.movie_genre_edges)} · 相似 ${count(counts.similarity_edges)}` },
       { key: 'coverage', label: '覆盖', children: `画像用户 ${count(counts.profiled_users)} · 无训练测试用户 ${count(counts.test_users_without_training)}` },
@@ -108,28 +132,44 @@ function DataBasis({ basis }: { basis: any }) {
       { key: 't1', label: '训练截止 T1', children: source.T1 || '—' },
       { key: 'clean', label: '清洗版本', children: source.cleaned_data_version || source.clean_task_id || '—' },
       { key: 'exp', label: '实验版本', children: source.experiment_id || '—' },
-    ]} />
-  </div>;
+    ]} />,
+  }]} />;
 }
 
-export function RecommendationResult({ results }: { results: any[] }) {
+export function RecommendationResult({ results, onInspectNode }: { results: any[] } & InspectProps) {
   return <>
     <DataBasis basis={results[0]?.graph_basis} />
+    {results.length > 1 && <div className="comparison-block">
+      <Title level={5}>推荐算法对照</Title>
+      {table(['算法', '候选电影', '验证期 MAE / RMSE', '验证覆盖', '测试期 MAE / RMSE', '高分 F1'], results.map((item) => {
+        const val = item.metrics?.evaluation?.validation;
+        const test = item.metrics?.evaluation?.test;
+        return [
+          algorithmName(item.tool),
+          count(item.metrics?.candidate_movies),
+          val?.matched ? `${num(val.mae, 3)} / ${num(val.rmse, 3)}` : '—',
+          val?.matched ? pct(val.coverage) : '—',
+          test?.matched ? `${num(test.mae, 3)} / ${num(test.rmse, 3)}` : '—',
+          test?.high_rating_f1 !== undefined ? num(test.high_rating_f1, 3) : '—',
+        ];
+      }), 'recommend-compare')}
+    </div>}
     {results.map((item) => {
       const evalData = item.metrics?.evaluation || {};
       const val = evalData.validation;
       const test = evalData.test;
       return <div key={`${item.tool}-${item.user_id}`} className="algorithm-block">
-        <Title level={5}>{algorithmName(item.tool)} · 用户 {item.user_id}</Title>
+        <Title level={5}>{algorithmName(item.tool)} · <NodeLink nodeId={`user:${item.user_id}`} label={`用户 ${item.user_id}`} onInspectNode={onInspectNode} /></Title>
         {table(['排名', '电影', '预测分', '可核验证据'], item.items.map((row: any) => [
-          row.rank, row.title, num(row.score, 3),
-          (row.evidence || []).map(evidenceText).join('；') || '图谱证据不足',
+          row.rank,
+          <NodeLink key={row.movie_id} nodeId={`movie:${row.movie_id}`} label={row.title} onInspectNode={onInspectNode} />,
+          num(row.score, 3),
+          <EvidenceItems key={`ev-${row.movie_id}`} items={row.evidence} onInspectNode={onInspectNode} />,
         ]), `recommend-${item.tool}`)}
         <Text type="secondary">
-          图谱版本 {item.graph_id}；候选 {count(item.metrics?.candidate_movies)} 部；
-          {item.tool === 'recommend_uu' ? `相似邻居 ${count(item.metrics?.neighbors)} 个，最高相似度 ${num(item.metrics?.max_similarity, 3)}` : '按目标用户看过的相似电影加权'}。
-          {val?.matched ? ` 验证期 MAE ${num(val.mae, 3)} / RMSE ${num(val.rmse, 3)}（覆盖 ${pct(val.coverage)}）；` : ''}
-          {test?.matched ? ` 测试期 MAE ${num(test.mae, 3)} / RMSE ${num(test.rmse, 3)}（覆盖 ${pct(test.coverage)}）。` : ''}
+          候选 {count(item.metrics?.candidate_movies)} 部；
+          {item.tool === 'recommend_uu' ? `相似邻居 ${count(item.metrics?.neighbors)} 个（上限 ${count(item.params?.k_neighbors ?? 50)}），最高相似度 ${num(item.metrics?.max_similarity, 3)}` : `每部候选取至多 ${count(item.params?.top_k_similar ?? 10)} 部相似电影加权`}。
+          {val?.matched ? ` 验证 MAE ${num(val.mae, 3)} / 测试 MAE ${num(test?.mae, 3)}。` : ''}
           {' '}注：用户性别、年龄、职业、邮编由自愿填写且未经核验。
         </Text>
       </div>;
@@ -137,11 +177,23 @@ export function RecommendationResult({ results }: { results: any[] }) {
   </>;
 }
 
-export function MiningResult({ results }: { results: any[] }) {
+export function MiningResult({ results, onInspectNode }: { results: any[] } & InspectProps) {
+  const algoLabel = (item: any) => item.algorithm === 'louvain' ? 'Louvain 社区发现' : item.algorithm === 'hierarchical' ? 'Ward 层次聚类' : '节点相似度 K-Means';
   return <>
     <DataBasis basis={results[0]?.graph_basis} />
+    {results.length > 1 && <div className="comparison-block">
+      <Title level={5}>社区发现算法对照</Title>
+      {table(['算法', '社区数', '模块度', '轮廓系数', '最大社区占比', '耗时'], results.map((item) => [
+        algoLabel(item),
+        count(item.community_count),
+        num(item.modularity, 3),
+        item.silhouette === undefined ? '—' : num(item.silhouette, 3),
+        pct(item.largest_share),
+        `${num(item.seconds, 2)} 秒`,
+      ]), 'mining-compare')}
+    </div>}
     {results.map((item) => <div key={item.tool || item.algorithm} className="algorithm-block">
-      <Title level={5}>{item.algorithm === 'louvain' ? 'Louvain 社区发现' : item.algorithm === 'hierarchical' ? 'Ward 层次聚类' : '节点相似度 K-Means'}</Title>
+      <Title level={5}>{algoLabel(item)}</Title>
       <Descriptions size="small" column={3} items={[
         { key: 'k', label: '社区数', children: count(item.community_count) },
         { key: 'q', label: '模块度', children: num(item.modularity, 3) },
@@ -152,27 +204,46 @@ export function MiningResult({ results }: { results: any[] }) {
       ]} />
       {table(['社区', '规模', '代表电影', '主要类型', '内部边', '割导'], (item.communities || []).map((community: any) => [
         community.community, count(community.size),
-        (community.top_movies || []).slice(0, 4).map((movie: any) => movie.title).join('；'),
+        <span className="inline-links" key={`c-${community.community}`}>{(community.top_movies || []).slice(0, 4).map((movie: any, idx: number) => (
+          <span key={movie.movie_id}>{idx > 0 && '；'}<NodeLink nodeId={`movie:${movie.movie_id}`} label={movie.title} onInspectNode={onInspectNode} /></span>
+        ))}</span>,
         (community.genres || []).join('、'), count(community.internal_edges), num(community.conductance, 3),
       ]), `mining-${item.tool || item.algorithm}`)}
-      {item.focus_movie?.title && <Text type="secondary">《{item.focus_movie.title}》位于社区 {item.focus_movie.community ?? '—'}。</Text>}
+      {item.focus_movie?.title && <Text type="secondary">《<NodeLink nodeId={`movie:${item.focus_movie.movie_id}`} label={item.focus_movie.title} onInspectNode={onInspectNode} />》位于社区 {item.focus_movie.community ?? '—'}。</Text>}
       {item.subgraph?.nodes?.length ? <SubgraphChart graph={item.subgraph} /> : null}
       <Text type="secondary">仅展示前三个社区的代表性子图；节点颜色对应社区。</Text>
     </div>)}
   </>;
 }
 
-export function LinkResult({ results }: { results: any[] }) {
+export function LinkResult({ results, onInspectNode }: { results: any[] } & InspectProps) {
+  const methodLabel = (item: any) => item.method === 'tspr'
+    ? `主题敏感 PageRank${item.topic ? ` · ${item.topic}` : ''}`
+    : item.method === 'random_walk'
+      ? <>随机游走{item.seed_movie?.title ? <> · 起点《<NodeLink nodeId={`movie:${item.seed_movie.movie_id}`} label={item.seed_movie.title} onInspectNode={onInspectNode} />》</> : ''}</>
+      : 'PageRank';
+  const methodText = (item: any) => item.method === 'tspr' ? `TSPR (${item.topic || ''})` : item.method === 'random_walk' ? '随机游走' : 'PageRank';
   return <>
     <DataBasis basis={results[0]?.graph_basis} />
+    {results.length > 1 && <div className="comparison-block">
+      <Title level={5}>链接分析算法对照</Title>
+      {table(['算法', '阻尼系数', '迭代轮数', '残差', '耗时', '首名电影'], results.map((item) => [
+        methodText(item),
+        num(item.metrics?.damping, 2),
+        count(item.metrics?.iterations),
+        num(item.metrics?.residual, 10),
+        `${num(item.metrics?.seconds, 3)} 秒`,
+        item.items?.[0]?.title || '—',
+      ]), 'link-compare')}
+    </div>}
     {results.map((item) => {
       const hasGlobal = item.items?.some((row: any) => row.global_rank !== undefined);
       const headers = hasGlobal ? ['排名', '电影', '分数', '全局排名', '主题变化', '加权度', '类型'] : ['排名', '电影', '分数', '加权度', '类型'];
       const rows = (item.items || []).map((row: any) => hasGlobal
-        ? [row.rank, row.title, num(row.score, 6), row.global_rank, `${row.rank_change >= 0 ? '+' : ''}${row.rank_change}`, num(row.degree, 3), (row.genres || []).join('、')]
-        : [row.rank, row.title, num(row.score, 6), num(row.degree, 3), (row.genres || []).join('、')]);
+        ? [row.rank, <NodeLink key={row.movie_id} nodeId={`movie:${row.movie_id}`} label={row.title} onInspectNode={onInspectNode} />, num(row.score, 6), row.global_rank, `${row.rank_change >= 0 ? '+' : ''}${row.rank_change}`, num(row.degree, 3), (row.genres || []).join('、')]
+        : [row.rank, <NodeLink key={row.movie_id} nodeId={`movie:${row.movie_id}`} label={row.title} onInspectNode={onInspectNode} />, num(row.score, 6), num(row.degree, 3), (row.genres || []).join('、')]);
       return <div key={item.tool || item.method} className="algorithm-block">
-        <Title level={5}>{item.method === 'tspr' ? `主题敏感 PageRank${item.topic ? ` · ${item.topic}` : ''}` : item.method === 'random_walk' ? `随机游走${item.seed_movie?.title ? ` · 起点《${item.seed_movie.title}》` : ''}` : 'PageRank'}</Title>
+        <Title level={5}>{methodLabel(item)}</Title>
         {table(headers, rows, `link-${item.tool || item.method}`)}
         <Text type="secondary">迭代 {count(item.metrics?.iterations)} 轮，残差 {num(item.metrics?.residual, 10)}；节点 {count(item.metrics?.nodes)}、边 {count(item.metrics?.edges)}；耗时 {num(item.metrics?.seconds, 3)} 秒。分数表示网络位置，不代表电影质量或用户喜好。</Text>
       </div>;

@@ -2,13 +2,24 @@ import { Collapse, Descriptions, Table, Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import ScatterPlot from './ScatterPlot';
 import { GraphStatusResult, LinkResult, MiningResult, RecommendationResult } from './GraphResults';
-import { algorithmName, count, fileSize, num, pct, versionTime } from '../format';
+import { algorithmName, count, num, pct, versionTime } from '../format';
 import { Answer, SessionMessage } from '../types';
 
 const { Paragraph, Text } = Typography;
 
 const columns = (titles: string[]) => titles.map((title, index) => ({ title, dataIndex: `c${index}`, key: `c${index}`, render: (value: unknown) => value ?? '—' }));
 const table = (titles: string[], rows: any[][], key: string) => <Table className="compact-table" size="small" pagination={false} rowKey={(_, index) => `${key}-${index}`} columns={columns(titles)} dataSource={rows.map((row) => Object.fromEntries(row.map((value, index) => [`c${index}`, value])))} />;
+
+const welcomePrompts = [
+  { tag: '推荐 · 迭代三', prompt: '为 UserID 1 推荐 10 部电影，排除恐怖片' },
+  { tag: '图挖掘 · 迭代三', prompt: '发现电影社区，分成 8 个，比较两种算法' },
+  { tag: '链接分析 · 迭代三', prompt: '列出前 10 部最重要的电影' },
+  { tag: '主题链接 · 迭代三', prompt: '列出 Comedy 主题最相关的 5 部电影' },
+  { tag: '评分预测 · 迭代二', prompt: '用户 1 会给电影 1 打高分吗？' },
+  { tag: '用户分群 · 迭代二', prompt: '比较 K-Means 与层次聚类的用户群体。' },
+  { tag: '降维对比 · 迭代二', prompt: '比较 PCA 与 SVD 的二维降维结果。' },
+  { tag: '数据质量 · 迭代一', prompt: '清洗前后的数据质量有什么变化？' },
+];
 
 function prose(text?: string) {
   if (!text?.trim()) return null;
@@ -35,7 +46,10 @@ function resultGroups(answer: Answer) {
     if (!groups.has(key)) groups.set(key, { task, results: [] });
     groups.get(key)!.results.push(item);
   }
-  return [...groups.values()];
+  const all = [...groups.values()];
+  const hasAnalysisTask = all.some((group) => group.task !== 'graph');
+  if (!hasAnalysisTask) return all;
+  return all.filter((group) => group.task !== 'graph' || group.results.some((item) => item.available === false));
 }
 
 function QualityResult({ report }: { report: any }) {
@@ -93,17 +107,6 @@ function HistoryResult({ results }: { results: any[] }) {
 
 function RawDetails({ data }: { data: unknown }) { return <Collapse items={[{ key: 'raw', label: '查看原始结果', children: <pre>{JSON.stringify(data, null, 2)}</pre> }]} />; }
 
-const welcomePrompts = [
-  '为 UserID 1 推荐 10 部电影，排除恐怖片',
-  '发现电影社区，分成 8 个，比较两种算法',
-  '列出前 10 部最重要的电影',
-  '列出 Comedy 主题最相关的 5 部电影',
-  '用户 1 会给电影 1 打高分吗？',
-  '比较 K-Means 与层次聚类的用户群体。',
-  '比较 PCA 与 SVD 的二维降维结果。',
-  '清洗前后的数据质量有什么变化？',
-];
-
 function Evidence({ answer }: { answer: Answer }) {
   const first = answer.results?.[0];
   if (!first && !answer.tool_calls?.length) return null;
@@ -125,7 +128,7 @@ function Evidence({ answer }: { answer: Answer }) {
   </> }]} />;
 }
 
-function AnswerCard({ answer }: { answer: Answer }) {
+function AnswerCard({ answer, onInspectNode }: { answer: Answer; onInspectNode?: (nodeId: string) => void }) {
   const groups = resultGroups(answer);
   return <article className="message assistant-message">
     <div className="message-meta"><span>MovieLens Agent</span>{answer.experiment_id && <Tag>{versionTime(answer.experiment_id)}</Tag>}{answer.status === 'partial' && <Tag color="orange">部分完成</Tag>}{answer.status === 'failed' && <Tag color="red">分析未完成</Tag>}</div>
@@ -138,20 +141,32 @@ function AnswerCard({ answer }: { answer: Answer }) {
       {task === 'reduction' && <ReductionResult results={results} />}
       {task === 'history' && <HistoryResult results={results.flatMap((item) => item.experiments || [item])} />}
       {task === 'graph' && <GraphStatusResult results={results} />}
-      {task === 'recommendation' && <RecommendationResult results={results} />}
-      {task === 'mining' && <MiningResult results={results} />}
-      {task === 'link' && <LinkResult results={results} />}
+      {task === 'recommendation' && <RecommendationResult results={results} onInspectNode={onInspectNode} />}
+      {task === 'mining' && <MiningResult results={results} onInspectNode={onInspectNode} />}
+      {task === 'link' && <LinkResult results={results} onInspectNode={onInspectNode} />}
       {!['quality', 'classification', 'clustering', 'reduction', 'history', 'graph', 'recommendation', 'mining', 'link'].includes(task) && <RawDetails data={results} />}
     </section>)}
     <Evidence answer={answer} />
   </article>;
 }
 
-export default function MessageView({ messages, running, onPrompt }: { messages: SessionMessage[]; running?: string; onPrompt?: (prompt: string) => void }) {
+export default function MessageView({ messages, running, onPrompt, onInspectNode }: {
+  messages: SessionMessage[];
+  running?: string;
+  onPrompt?: (prompt: string) => void;
+  onInspectNode?: (nodeId: string) => void;
+}) {
   if (!messages.length && !running) return <section className="welcome">
     <h2>想了解电影评分的哪一面？</h2>
-    <p>查询评分预测、用户偏好或数据质量，也可以围绕结果继续追问。</p>
-    <div className="prompt-list">{welcomePrompts.map((prompt) => <button className="suggestion" type="button" key={prompt} onClick={() => onPrompt?.(prompt)}>{prompt}</button>)}</div>
+    <p>覆盖数据清洗质量、评分预测、群体降维，以及基于知识图谱的推荐、社区发现与链接分析。</p>
+    <div className="prompt-grid">
+      {welcomePrompts.map((item) => (
+        <button className="prompt-card" type="button" key={item.prompt} onClick={() => onPrompt?.(item.prompt)}>
+          <span className="prompt-tag">{item.tag}</span>
+          <span className="prompt-text">{item.prompt}</span>
+        </button>
+      ))}
+    </div>
   </section>;
-  return <div className="conversation-inner">{messages.map((message, index) => message.role === 'user' ? <article className="message" key={`${index}-user`}><div className="message-meta">你</div><div className="user-text">{message.content}</div></article> : <AnswerCard key={`${index}-assistant`} answer={message.answer || {}} />)}{running && <div className="running" role="status">{running}</div>}</div>;
+  return <div className="conversation-inner">{messages.map((message, index) => message.role === 'user' ? <article className="message" key={`${index}-user`}><div className="message-meta">你</div><div className="user-text">{message.content}</div></article> : <AnswerCard key={`${index}-assistant`} answer={message.answer || {}} onInspectNode={onInspectNode} />)}{running && <div className="running" role="status">{running}</div>}</div>;
 }
