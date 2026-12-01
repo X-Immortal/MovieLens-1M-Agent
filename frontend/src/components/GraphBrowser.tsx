@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Descriptions, Input, Modal, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Descriptions, Input, Modal, Select, Space, Tag, Typography } from 'antd';
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import * as echarts from 'echarts/core';
 import { GraphChart } from 'echarts/charts';
@@ -15,11 +15,29 @@ const categories = [
   { name: '类型', itemStyle: { color: '#70a77d' } },
 ];
 const typeIndex: Record<string, number> = { user: 0, movie: 1, genre: 2 };
+const kindOptions = [
+  { value: 'user', label: '用户' },
+  { value: 'movie', label: '电影' },
+  { value: 'genre', label: '类型' },
+];
+const placeholders: Record<string, string> = {
+  user: '输入用户编号，如 1',
+  movie: '输入电影编号，如 2571',
+  genre: '输入类型名，如 Comedy',
+};
 const quickNodes = [
   { label: '用户 1', id: 'user:1' },
   { label: '黑客帝国', id: 'movie:2571' },
   { label: 'Comedy 类型', id: 'genre:Comedy' },
 ];
+
+function splitNodeId(nodeId: string): { kind: 'user' | 'movie' | 'genre'; value: string } {
+  const [prefix, ...rest] = nodeId.split(':');
+  if ((prefix === 'user' || prefix === 'movie' || prefix === 'genre') && rest.length) {
+    return { kind: prefix, value: rest.join(':') };
+  }
+  return { kind: 'user', value: nodeId };
+}
 
 type Props = {
   open: boolean;
@@ -28,7 +46,9 @@ type Props = {
 };
 
 export default function GraphBrowser({ open, initialNode, onClose }: Props) {
-  const [node, setNode] = useState(initialNode || 'user:1');
+  const initial = splitNodeId(initialNode || 'user:1');
+  const [kind, setKind] = useState<'user' | 'movie' | 'genre'>(initial.kind);
+  const [value, setValue] = useState(initial.value);
   const [history, setHistory] = useState<string[]>([]);
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
@@ -49,7 +69,9 @@ export default function GraphBrowser({ open, initialNode, onClose }: Props) {
         }
         return result;
       });
-      setNode(clean);
+      const parsed = splitNodeId(result.detail?.node || clean);
+      setKind(parsed.kind);
+      setValue(parsed.value);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : '图谱加载失败。');
     } finally {
@@ -57,9 +79,16 @@ export default function GraphBrowser({ open, initialNode, onClose }: Props) {
     }
   }, []);
 
+  const submitSearch = () => {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    const target = /^(user|movie|genre):/i.test(trimmed) ? trimmed.replace(/^(user|movie|genre):/i, (m) => m.toLowerCase()) : `${kind}:${trimmed}`;
+    load(target);
+  };
+
   useEffect(() => {
     if (!open) return;
-    const target = initialNode || node || 'user:1';
+    const target = initialNode || `${kind}:${value}` || 'user:1';
     if (initialNode && initialNode !== data?.detail?.node) {
       setHistory([]);
       load(target, false);
@@ -127,14 +156,17 @@ export default function GraphBrowser({ open, initialNode, onClose }: Props) {
   };
 
   const attributes = data?.detail?.attributes || {};
-  return <Modal open={open} onCancel={onClose} footer={null} width={1180} title="知识图谱浏览器" destroyOnClose>
+  return <Modal open={open} onCancel={onClose} footer={null} width="min(1180px, 94vw)" title="知识图谱浏览器" destroyOnClose>
     <div className="graph-browser">
       <div className="graph-controls">
         <Space wrap>
           {history.length > 0 && <Button icon={<ArrowLeftOutlined />} onClick={goBack} disabled={loading}>返回</Button>}
-          <Input value={node} onChange={(event) => setNode(event.target.value)} onPressEnter={() => load(node)}
-                 addonBefore="节点" style={{ width: 240 }} placeholder="user:1 / movie:2571 / genre:Comedy" />
-          <Button type="primary" onClick={() => load(node)} loading={loading}>定位节点</Button>
+          <Space.Compact>
+            <Select value={kind} onChange={(next) => setKind(next)} options={kindOptions} style={{ width: 78 }} />
+            <Input value={value} onChange={(event) => setValue(event.target.value)} onPressEnter={submitSearch}
+                   style={{ width: 190 }} placeholder={placeholders[kind]} />
+            <Button type="primary" onClick={submitSearch} loading={loading}>定位</Button>
+          </Space.Compact>
           {quickNodes.map((item) => (
             <Button key={item.id} size="small" onClick={() => load(item.id)} disabled={loading}>{item.label}</Button>
           ))}
@@ -156,9 +188,9 @@ export default function GraphBrowser({ open, initialNode, onClose }: Props) {
         <div className="graph-canvas" ref={setCanvasEl} role="img" aria-label="知识图谱子图" />
         <div className="graph-detail">
           <Typography.Title level={5}>{data?.detail?.kind_label || '实体详情'}</Typography.Title>
-          <Descriptions size="small" column={1} items={Object.entries(attributes).map(([key, value]) => ({ key, label: key, children: String(value) }))} />
+          <Descriptions size="small" column={1} items={Object.entries(attributes).map(([key, val]) => ({ key, label: key, children: String(val) }))} />
           <Descriptions size="small" column={1} items={[
-            { key: 'source', label: '来源', children: data?.detail?.source },
+            { key: 'source', label: '数据来源', children: data?.detail?.source },
             { key: 'cutoff', label: '训练截止', children: data?.detail?.train_cutoff },
             { key: 'graph', label: '图谱版本', children: data?.detail?.graph_id },
           ]} />

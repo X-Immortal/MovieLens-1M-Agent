@@ -814,10 +814,16 @@ def graph_neighbors(node_id: str, limit: int = 60) -> dict:
                           "label": f"{rating:.0f} 分"})
     elif kind == "movie" and raw.isdigit() and int(raw) in table:
         movie = int(raw)
-        detail.update(kind_label=table[movie]["title"], attributes={
-            "电影编号": movie, "类型": "、".join(table[movie]["genres"]),
-            "训练期评分次数": popularity.get(movie, 0), "来源": "movies.dat / ratings.dat",
-            "来源类型": "原始数据事实"})
+        detail.update(
+            kind_label=table[movie]["title"],
+            source="datasets/<clean_task_id>/movies.dat + ratings.dat",
+            attributes={
+                "电影编号": movie,
+                "类型": "、".join(table[movie]["genres"]),
+                "训练期评分次数": popularity.get(movie, 0),
+                "来源类型": "原始数据事实",
+            },
+        )
         add_movie(movie)
         raters = sorted(data["item_raters"].get(movie, {}).items(), key=lambda pair: (-pair[1], pair[0]))[: max(4, limit // 4)]
         for user, rating in raters:
@@ -835,8 +841,11 @@ def graph_neighbors(node_id: str, limit: int = 60) -> dict:
         available = set(data["movie_genres"].Genre.astype(str))
         genre_name = _resolve_topic(available, raw)
         movies = [movie for movie, values in genres.items() if genre_name in values]
-        detail.update(kind_label=genre_name, attributes={
-            "类型": genre_name, "电影数": len(movies), "来源": "movies.dat", "来源类型": "原始数据事实"})
+        detail.update(
+            kind_label=genre_name,
+            source="datasets/<clean_task_id>/movies.dat",
+            attributes={"类型": genre_name, "电影数": len(movies), "来源类型": "原始数据事实"},
+        )
         add(f"genre:{genre_name}", "genre", genre_name, genre=genre_name)
         movies.sort(key=lambda movie: -popularity.get(movie, 0))
         for movie in movies[:limit]:
