@@ -7,7 +7,6 @@ import MessageView from './components/MessageView';
 import WorkspacePanel from './components/WorkspacePanel';
 
 const { Header, Sider, Content } = Layout;
-const prompts = ['用户 1 会给电影 1 打高分吗？', '比较 K-Means 与层次聚类的用户群体。', '比较 PCA 与 SVD 的二维降维结果。', '清洗前后的数据质量有什么变化？'];
 
 export default function App() {
   const { message, modal } = AntApp.useApp();
@@ -91,7 +90,7 @@ export default function App() {
         <Typography.Title level={5} ellipsis={{ tooltip: title }}>{title}</Typography.Title>
         <Button className="analysis-button" type="default" icon={<FolderOpenOutlined />} onClick={() => setWorkspaceOpen((value) => !value)} aria-expanded={workspaceOpen}>分析资料</Button>
       </Header>
-      {bootstrap && (bootstrap.version_errors?.length || !bootstrap.deepseek_configured) ? <div className="setup-notice">{[...(bootstrap.version_errors || []), !bootstrap.deepseek_configured ? '请配置 DeepSeek API 后再开始分析。' : ''].filter(Boolean).join(' ')}</div> : null}
+      {bootstrap && (bootstrap.version_errors?.length || !bootstrap.deepseek_configured || !bootstrap.graph?.available) ? <div className="setup-notice">{[...(bootstrap.version_errors || []), !bootstrap.deepseek_configured ? '请配置 DeepSeek API 后再开始分析。' : '', !bootstrap.graph?.available ? '知识图谱尚未构建，推荐、图挖掘与链接分析需先在右侧“分析资料”构建图谱。' : ''].filter(Boolean).join(' ')}</div> : null}
       <Content className="conversation" aria-busy={Boolean(job)}><MessageView messages={session?.messages || []} running={job ? runningText : undefined} onPrompt={sendPrompt} /></Content>
       <div className="composer-wrap"><div className="composer">
         <Input.TextArea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown} placeholder="输入你的分析问题…" autoSize={{ minRows: 2, maxRows: 5 }} maxLength={4000} disabled={Boolean(job) || busy} />

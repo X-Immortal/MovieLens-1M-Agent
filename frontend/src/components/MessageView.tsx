@@ -93,12 +93,30 @@ function HistoryResult({ results }: { results: any[] }) {
 
 function RawDetails({ data }: { data: unknown }) { return <Collapse items={[{ key: 'raw', label: '查看原始结果', children: <pre>{JSON.stringify(data, null, 2)}</pre> }]} />; }
 
+const welcomePrompts = [
+  '为 UserID 1 推荐 10 部电影，排除恐怖片',
+  '发现电影社区，分成 8 个，比较两种算法',
+  '列出前 10 部最重要的电影',
+  '列出 Comedy 主题最相关的 5 部电影',
+  '用户 1 会给电影 1 打高分吗？',
+  '清洗前后的数据质量有什么变化？',
+];
+
 function Evidence({ answer }: { answer: Answer }) {
   const first = answer.results?.[0];
   if (!first && !answer.tool_calls?.length) return null;
-  const contexts = [...new Map((answer.results || []).filter((item: any) => item.boundaries).map((item: any) => [[item.data_version, item.rule_version, item.boundaries.T1, item.boundaries.T2].join(':'), item])).values()];
+  const contexts = [...new Map((answer.results || []).filter((item: any) => item.boundaries || item.graph_basis?.source).map((item: any) => {
+    const source = item.graph_basis?.source;
+    const counts = item.graph_basis?.counts;
+    const dataVersion = item.data_version || source?.cleaned_data_version;
+    const t1 = item.boundaries?.T1 || source?.T1;
+    const t2 = item.boundaries?.T2 || source?.T2;
+    const rule = item.rule_version || source?.rule_version;
+    const split = item.split_counts || item.time_split?.after || (counts ? { train: counts.train_ratings, validation: counts.validation_ratings, test: counts.test_ratings } : undefined);
+    return [`${dataVersion}:${rule}:${t1}:${t2}`, { data_version: dataVersion, rule_version: rule, boundaries: { T1: t1, T2: t2 }, split_counts: split }];
+  })).values()];
   return <Collapse className="evidence" items={[{ key: 'evidence', label: '分析依据', children: <>
-    {contexts.map((item: any) => <Descriptions key={item.data_version} size="small" column={1} title="时间切分与规则" items={[{ key: 'rule', label: '规则', children: item.rule_version }, { key: 't1', label: 'T1', children: item.boundaries.T1 }, { key: 't2', label: 'T2', children: item.boundaries.T2 }, { key: 'split', label: '训练 / 验证 / 测试', children: [item.split_counts?.train ?? item.time_split?.after?.train, item.split_counts?.validation ?? item.time_split?.after?.validation, item.split_counts?.test ?? item.time_split?.after?.test].map(count).join(' / ') }]} />)}
+    {contexts.map((item: any) => <Descriptions key={item.data_version} size="small" column={1} title="时间切分与规则" items={[{ key: 'rule', label: '规则', children: item.rule_version }, { key: 't1', label: 'T1', children: item.boundaries.T1 }, { key: 't2', label: 'T2', children: item.boundaries.T2 }, { key: 'split', label: '训练 / 验证 / 测试', children: [item.split_counts?.train, item.split_counts?.validation, item.split_counts?.test].map(count).join(' / ') }]} />)}
     {answer.experiment_id && <Tag color="blue">实验版本：{versionTime(answer.experiment_id)}</Tag>}
     {answer.data_version && <Tag>数据版本：{answer.data_version}</Tag>}
     {answer.tool_calls?.length ? <Collapse items={[{ key: 'calls', label: `工具调用（${answer.tool_calls.length}）`, children: <pre>{JSON.stringify(answer.tool_calls, null, 2)}</pre> }]} /> : null}
@@ -131,7 +149,7 @@ export default function MessageView({ messages, running, onPrompt }: { messages:
   if (!messages.length && !running) return <section className="welcome">
     <h2>想了解电影评分的哪一面？</h2>
     <p>查询评分预测、用户偏好或数据质量，也可以围绕结果继续追问。</p>
-    <div className="prompt-list">{['用户 1 会给电影 1 打高分吗？', '比较 K-Means 与层次聚类的用户群体。', '比较 PCA 与 SVD 的二维降维结果。', '清洗前后的数据质量有什么变化？'].map((prompt) => <button className="suggestion" type="button" key={prompt} onClick={() => onPrompt?.(prompt)}>{prompt}</button>)}</div>
+    <div className="prompt-list">{welcomePrompts.map((prompt) => <button className="suggestion" type="button" key={prompt} onClick={() => onPrompt?.(prompt)}>{prompt}</button>)}</div>
   </section>;
   return <div className="conversation-inner">{messages.map((message, index) => message.role === 'user' ? <article className="message" key={`${index}-user`}><div className="message-meta">你</div><div className="user-text">{message.content}</div></article> : <AnswerCard key={`${index}-assistant`} answer={message.answer || {}} />)}{running && <div className="running" role="status">{running}</div>}</div>;
 }

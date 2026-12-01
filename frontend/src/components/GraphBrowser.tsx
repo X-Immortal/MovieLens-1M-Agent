@@ -40,18 +40,26 @@ export default function GraphBrowser({ open, onClose }: { open: boolean; onClose
     if (!open || !chartRef.current || !data) return;
     const chart = echarts.init(chartRef.current);
     instanceRef.current = chart;
+    const totals: Record<number, number> = { 0: 0, 1: 0, 2: 0 };
+    for (const item of data.nodes) {
+      const category = typeIndex[item.type] ?? 1;
+      totals[category]++;
+    }
     const buckets: Record<number, number> = { 0: 0, 1: 0, 2: 0 };
     const graphNodes = data.nodes.map((item: any) => {
       const category = typeIndex[item.type] ?? 1;
       const position = buckets[category]++;
+      const total = totals[category] || 1;
+      const y = total === 1 ? 240 : 28 + (position * 430) / (total - 1);
+      const isFocus = item.id === data.detail?.node;
       return {
         id: item.id,
         name: item.id,
-        label: { show: true, formatter: item.label, fontSize: 10, color: '#334' },
+        label: { show: true, formatter: item.label, fontSize: total > 18 ? 9 : 10, color: isFocus ? '#112233' : '#334' },
         category,
-        x: [70, 390, 710][category],
-        y: 30 + position * 34,
-        symbolSize: item.type === 'user' ? 18 : item.type === 'movie' ? 13 : 20,
+        x: [80, 390, 700][category],
+        y,
+        symbolSize: isFocus ? 22 : item.type === 'user' ? 15 : item.type === 'movie' ? 11 : 17,
       };
     });
     chart.setOption({
