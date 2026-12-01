@@ -331,7 +331,7 @@ def run_experiment(components: int = 2, cluster_k: int | None = None,
                     "command": f"python3 /app/ml_experiment.py train --clean-task {report['task_id']} --components {components}" +
                                (f" --clusters {cluster_k}" if cluster_k is not None else ""),
                     "classifiers": classifiers, "analysis": segments,
-                    "algorithm_note": "逻辑回归与决策树对应分类课件；K-Means 与 Ward 层次聚类对应作业五介绍的课程算法；PCA 与截断 SVD 对应作业六的指定对照方案。选型依据见 docs/迭代二实验报告.md。"}
+                    "algorithm_note": "逻辑回归与决策树对应分类课件；K-Means 与 Ward 层次聚类对应作业五介绍的课程算法；PCA 与截断 SVD 对应作业六的指定对照方案。选型依据见 docs/iteration2/迭代二实验报告.md。"}
         STORE.publish("experiment", manifest)
         (job / "status.json").write_text(json.dumps({"kind": "train", "status": "completed", "stage": "全部实验完成"}), encoding="utf-8")
         return manifest

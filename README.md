@@ -92,7 +92,7 @@ T1 是训练期截止时间，T2 是验证期截止时间。训练评分的时�
 
 聚类和降维使用训练期用户画像。类型偏差经平滑处理，未观察到的类型使用中性偏差。降维前后对照使用相同用户、群数和聚类算法；轮廓系数在各自空间计算，方差保留和重构误差单独报告。
 
-实验设置、数据规模、评价结果和适用范围见[实验报告](docs/迭代二实验报告.md)。
+实验设置、数据规模、评价结果和适用范围见[实验报告](docs/iteration2/迭代二实验报告.md)。
 
 ## 训练与运行产物
 
@@ -153,9 +153,9 @@ curl -fsS http://localhost:8501/health
 docker compose exec -T -e RUN_LIVE_AGENT_TESTS=1 movielens-agent python3 -m unittest -v test_agent_live
 ```
 
-- [迭代三设计与结果](docs/迭代三_知识图谱与任务Agent.md)
-- [迭代三实现说明与变更清单](docs/迭代三_实现说明与变更清单.md)
-- [演示步骤](docs/迭代二快捷检查与演示.md)
+- [迭代三设计与结果](docs/iteration3/迭代三_知识图谱与任务Agent.md)
+- [迭代三实现说明与变更清单](docs/iteration3/迭代三_实现说明与变更清单.md)
+- [演示步骤](docs/iteration2/迭代二快捷检查与演示.md)
 - [交付检查记录](DELIVERY_CHECKLIST.md)
 - [提交说明](提交说明.md)
 
