@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -58,8 +59,8 @@ class DeepSeekClient:
         self.base_url = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
         self.model = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat")
 
-    def complete(self, messages: list[dict], *, tools: list[dict], tool_choice: str = "auto",
-                 thinking: bool = False) -> dict:
+    def _build_request(self, messages: list[dict], *, tools: list[dict], tool_choice: str,
+                       thinking: bool, stream: bool = False) -> urllib.request.Request:
         if not self.api_key:
             raise LLMError("未配置 DEEPSEEK_API_KEY。请在 .env 中配置后重建服务容器，再使用自然语言分析。")
         url = self.base_url
@@ -72,11 +73,19 @@ class DeepSeekClient:
             "tools": tools,
             "tool_choice": tool_choice,
         }
+        if stream:
+            payload_dict["stream"] = True
         if not thinking:
             payload_dict["temperature"] = 0
         body = json.dumps(payload_dict).encode()
-        request = urllib.request.Request(url, data=body, method="POST",
-                                         headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"})
+        return urllib.request.Request(
+            url, data=body, method="POST",
+            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+        )
+
+    def complete(self, messages: list[dict], *, tools: list[dict], tool_choice: str = "auto",
+                 thinking: bool = False) -> dict:
+        request = self._build_request(messages, tools=tools, tool_choice=tool_choice, thinking=thinking)
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
                 payload = json.loads(response.read().decode())
@@ -97,6 +106,76 @@ class DeepSeekClient:
             return {key: message[key] for key in ("role", "content", "tool_calls", "reasoning_content") if key in message}
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise LLMError("DeepSeek 响应缺少有效的 assistant 消息。") from exc
+
+    def stream_complete(self, messages: list[dict], *, tools: list[dict], tool_choice: str = "auto",
+                        thinking: bool = False, on_delta: Callable[[str, str], None] | None = None) -> dict:
+        request = self._build_request(messages, tools=tools, tool_choice=tool_choice, thinking=thinking, stream=True)
+        role = None
+        reasoning_parts: list[str] = []
+        content_parts: list[str] = []
+        tool_map: dict[int, dict] = {}
+        finish_reason = None
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response:
+                for raw in response:
+                    line = raw.decode("utf-8", errors="replace").strip()
+                    if not line or not line.startswith("data:"):
+                        continue
+                    chunk_text = line[5:].strip()
+                    if chunk_text == "[DONE]":
+                        break
+                    chunk = json.loads(chunk_text)
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    choice = choices[0]
+                    if choice.get("finish_reason"):
+                        finish_reason = choice["finish_reason"]
+                    delta = choice.get("delta") or {}
+                    if delta.get("role"):
+                        role = delta["role"]
+                    if delta.get("reasoning_content"):
+                        piece = str(delta["reasoning_content"])
+                        reasoning_parts.append(piece)
+                        if on_delta:
+                            on_delta("reasoning", piece)
+                    if delta.get("content"):
+                        piece = str(delta["content"])
+                        content_parts.append(piece)
+                        if on_delta:
+                            on_delta("content", piece)
+                    for tc in delta.get("tool_calls") or []:
+                        idx = int(tc.get("index", 0))
+                        entry = tool_map.setdefault(idx, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+                        if tc.get("id"):
+                            entry["id"] = tc["id"]
+                        if tc.get("type"):
+                            entry["type"] = tc["type"]
+                        fn = tc.get("function") or {}
+                        if fn.get("name"):
+                            was_empty = not entry["function"]["name"]
+                            entry["function"]["name"] += fn["name"]
+                            if was_empty and on_delta:
+                                on_delta("tool", entry["function"]["name"])
+                        if fn.get("arguments"):
+                            entry["function"]["arguments"] += fn["arguments"]
+        except urllib.error.HTTPError as exc:
+            raise LLMError(f"DeepSeek 请求失败（HTTP {exc.code}），请检查 API 配置与账户状态。") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise LLMError("无法连接 DeepSeek 或请求超时，请检查网络后重试。") from exc
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise LLMError("DeepSeek 流式响应格式无效。") from exc
+
+        if finish_reason not in ("stop", "tool_calls"):
+            raise LLMError("DeepSeek 回答未完整生成，请缩小问题范围后重试。")
+        if role not in (None, "assistant"):
+            raise LLMError("DeepSeek 返回了无效的消息角色。")
+        result: dict = {"role": "assistant", "content": "".join(content_parts) if content_parts else None}
+        if reasoning_parts:
+            result["reasoning_content"] = "".join(reasoning_parts)
+        if tool_map:
+            result["tool_calls"] = [tool_map[idx] for idx in sorted(tool_map)]
+        return result
 
 
 def model_result(result: dict) -> dict:
@@ -131,7 +210,8 @@ class MovieLensAgent:
 
     def run(self, request: str, messages: list[dict] | None = None,
             on_tool: Callable[[str], None] | None = None, *, selection: Selection | None = None,
-            thinking: bool = True) -> dict:
+            thinking: bool = True, on_event: Callable[[dict], None] | None = None) -> dict:
+        started_at = time.monotonic()
         selection = selection or STORE.selection()
         history = messages if messages is not None else []
         # Trim at user-turn boundaries, never between a tool call and its reply.
@@ -140,9 +220,13 @@ class MovieLensAgent:
             del history[:starts[-(MAX_HISTORY_TURNS - 1)]]
         history.append({"role": "user", "content": request})
         results, trace, thinking_steps = [], [], []
+        use_stream = bool(on_event) and type(self.llm).complete is DeepSeekClient.complete
         try:
             for round_index in range(MAX_TOOL_ROUNDS + 1):
                 final_round = round_index == MAX_TOOL_ROUNDS
+                round_no = round_index + 1
+                if on_event:
+                    on_event({"type": "round_start", "round": round_no})
                 version_prompt = ("\n本次请求所选版本：" + json.dumps(selection.to_dict(), ensure_ascii=False) +
                                   "。算法查询使用 experiment_id 及其训练数据，质量查询使用 clean_task_id。"
                                   "历史结果可能属于其他版本；回答当前版本的数值时，必须取得该版本的工具结果。"
@@ -153,9 +237,19 @@ class MovieLensAgent:
                     for idx, item in enumerate(history)
                 ]
                 prompt = [{"role": "system", "content": SYSTEM_PROMPT + version_prompt}, *outbound]
-                message = self.llm.complete(prompt, tools=TOOL_DEFINITIONS,
-                                            tool_choice="none" if final_round else "auto",
-                                            thinking=thinking)
+                if use_stream:
+                    def handle_delta(kind: str, text: str, *, _r: int = round_no) -> None:
+                        if on_event:
+                            on_event({"type": f"{kind}_delta", "round": _r, "text": text})
+                    message = self.llm.stream_complete(
+                        prompt, tools=TOOL_DEFINITIONS,
+                        tool_choice="none" if final_round else "auto",
+                        thinking=thinking, on_delta=handle_delta,
+                    )
+                else:
+                    message = self.llm.complete(prompt, tools=TOOL_DEFINITIONS,
+                                                tool_choice="none" if final_round else "auto",
+                                                thinking=thinking)
                 calls = message.get("tool_calls") or []
                 reasoning = (message.get("reasoning_content") or "").strip()
                 note = (message.get("content") or "").strip() if calls else ""
@@ -164,9 +258,10 @@ class MovieLensAgent:
                     if not isinstance(content, str) or not content.strip():
                         raise LLMError("DeepSeek 未返回回答或工具调用，请重试。")
                     if reasoning:
-                        thinking_steps.append({"round": round_index + 1, "reasoning": reasoning, "note": "", "calls": []})
+                        thinking_steps.append({"round": round_no, "reasoning": reasoning, "note": "", "calls": []})
                     history.append(message)
-                    return self._answer(results, trace, content, thinking_steps=thinking_steps)
+                    duration_ms = round((time.monotonic() - started_at) * 1000)
+                    return self._answer(results, trace, content, thinking_steps=thinking_steps, duration_ms=duration_ms)
                 if final_round:
                     raise LLMError("已达到连续工具调用上限，请缩小问题范围后重试。")
                 if not isinstance(calls, list) or len(calls) > 12:
@@ -189,6 +284,8 @@ class MovieLensAgent:
                         arguments = json.loads(arguments, parse_constant=reject_nonfinite)
                         if on_tool:
                             on_tool(name)
+                        if on_event:
+                            on_event({"type": "tool_start", "round": round_no, "id": call["id"], "name": name, "arguments": arguments})
                         result = execute_tool(name, arguments, selection=selection)
                         if name == "hadoop_streaming" and result.get("status") == "completed":
                             selection = replace(selection, clean_task_id=result["task_id"])
@@ -198,13 +295,15 @@ class MovieLensAgent:
                                    "status": result["status"], **({"error": result["error"]} if result.get("error") else {})}
                     trace.append(call_record)
                     round_calls.append(call_record)
+                    if on_event:
+                        on_event({"type": "tool_done", "round": round_no, "record": call_record})
                     if result["status"] == "completed":
                         results.append(result)
                     history.append({"role": "tool", "tool_call_id": call["id"],
                                     "content": json.dumps(model_result(result), ensure_ascii=False, allow_nan=False)})
                 if reasoning or note or round_calls:
                     thinking_steps.append({
-                        "round": round_index + 1,
+                        "round": round_no,
                         "reasoning": reasoning,
                         "note": note,
                         "calls": round_calls,
@@ -213,11 +312,12 @@ class MovieLensAgent:
         except LLMError as exc:
             error = str(exc)
             history.append({"role": "assistant", "content": error})
-            return self._answer(results, trace, "", error, thinking_steps=thinking_steps)
+            duration_ms = round((time.monotonic() - started_at) * 1000)
+            return self._answer(results, trace, "", error, thinking_steps=thinking_steps, duration_ms=duration_ms)
 
     @staticmethod
     def _answer(results: list[dict], trace: list[dict], content: str, error: str | None = None,
-                *, thinking_steps: list[dict] | None = None) -> dict:
+                *, thinking_steps: list[dict] | None = None, duration_ms: int | None = None) -> dict:
         tasks = {result["task"] for result in results}
         failed = error or any(call["status"] != "completed" for call in trace)
         answer = {"status": ("partial" if results else "failed") if failed else "completed",
@@ -226,6 +326,8 @@ class MovieLensAgent:
                   "summary": content, "tool_calls": trace, "routing_source": "deepseek"}
         if thinking_steps:
             answer["thinking_steps"] = thinking_steps
+        if duration_ms is not None:
+            answer["duration_ms"] = duration_ms
         if error:
             answer["error"] = error
         for key in ("experiment_id", "data_version"):

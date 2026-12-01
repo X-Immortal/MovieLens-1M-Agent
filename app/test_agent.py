@@ -229,6 +229,30 @@ class ClientProtocolTests(unittest.TestCase):
             client.complete([], tools=TOOL_DEFINITIONS)
         self.assertNotIn("secret", str(raised.exception))
 
+    def test_stream_complete_accumulates_reasoning_tools_and_deltas(self):
+        sse_payload = "".join([
+            'data: {"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"先查"}}]}\n',
+            'data: {"choices":[{"index":0,"delta":{"reasoning_content":"图谱"}}]}\n',
+            'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"graph_","arguments":"{"}}]}}]}\n',
+            'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"status","arguments":"}"}}]}}]}\n',
+            'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n',
+            "data: [DONE]\n",
+        ]).encode("utf-8")
+        events = []
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "test-only", "DEEPSEEK_BASE_URL": "https://example.test/v1"}):
+            client = DeepSeekClient()
+        with patch("urllib.request.urlopen", return_value=io.BytesIO(sse_payload)):
+            msg = client.stream_complete(
+                [{"role": "user", "content": "hi"}],
+                tools=TOOL_DEFINITIONS,
+                thinking=True,
+                on_delta=lambda kind, text: events.append((kind, text)),
+            )
+        self.assertEqual(msg["reasoning_content"], "先查图谱")
+        self.assertEqual(msg["tool_calls"][0]["function"]["name"], "graph_status")
+        self.assertEqual(msg["tool_calls"][0]["function"]["arguments"], "{}")
+        self.assertEqual(events, [("reasoning", "先查"), ("reasoning", "图谱"), ("tool", "graph_")])
+
 
 class SessionTests(unittest.TestCase):
     def test_saved_context_survives_agent_recreation_and_isolated_sessions(self):
@@ -284,6 +308,28 @@ class SessionTests(unittest.TestCase):
         restored = conversation_history(session)
         self.assertEqual(restored[0]["content"], "用户一")
         self.assertIn('"positive_probability": 0.8', restored[1]["content"])
+
+    def test_do_agent_records_streaming_events_and_duration(self):
+        with TemporaryDirectory() as temporary, patch.object(web_server, "SESSIONS", Path(temporary)), patch.dict(web_server.JOBS, {}, clear=True), patch.dict(web_server.JOB_CONDS, {}, clear=True):
+            session_id = "c" * 32
+            web_server.save_session({"id": session_id, "messages": []})
+            web_server.JOBS["job_stream"] = {"id": "job_stream", "state": "running", "stage": "init", "seq": 0}
+            web_server.job_condition("job_stream")
+            client = ScriptedClient(
+                {**calling(call("pca", {"components": 2})), "reasoning_content": "需要读取降维结果"},
+                saying("已完成 PCA 检查。"),
+            )
+            with patch.object(web_server, "MovieLensAgent", return_value=MovieLensAgent(client)), \
+                 patch("agent.execute_tool", return_value={"status": "completed", "tool": "pca", "task": "reduction"}):
+                web_server.do_agent("job_stream", session_id, "查降维", [], web_server.STORE.selection(), thinking=True)
+            snap = web_server.job_snapshot("job_stream")
+            self.assertIsNotNone(snap)
+            seq, state, body = snap
+            self.assertEqual(state, "completed")
+            self.assertGreater(seq, 0)
+            self.assertIn("duration_ms", body["answer"])
+            self.assertEqual(body["thinking_steps"][0]["calls"][0]["status"], "completed")
+            self.assertNotIn("_tools_planned", body["thinking_steps"][0])
 
 
 if __name__ == "__main__":

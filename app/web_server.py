@@ -31,7 +31,37 @@ SESSIONS.mkdir(parents=True, exist_ok=True)
 POOL = ThreadPoolExecutor(max_workers=3)
 LOCK = threading.RLock()
 JOBS: dict[str, dict] = {}
+JOB_CONDS: dict[str, threading.Condition] = {}
 SESSION_ID = re.compile(r"^[0-9a-f]{32}$")
+
+
+def job_condition(job_id: str) -> threading.Condition:
+    return JOB_CONDS.setdefault(job_id, threading.Condition(LOCK))
+
+
+def job_notify(job_id: str) -> None:
+    job = JOBS.get(job_id)
+    if job is not None:
+        job["seq"] = job.get("seq", 0) + 1
+    cond = JOB_CONDS.get(job_id)
+    if cond is not None:
+        cond.notify_all()
+
+
+def job_snapshot(job_id: str) -> tuple[int, str, dict] | None:
+    job = JOBS.get(job_id)
+    if not job:
+        return None
+    snap = dict(job)
+    if snap.get("state") == "running":
+        snap["stage"] = current_stage(snap)
+    if "thinking_steps" in snap:
+        snap["thinking_steps"] = [
+            {k: (list(v) if k == "calls" else v) for k, v in step.items() if not k.startswith("_")}
+            for step in snap["thinking_steps"]
+        ]
+    seq = int(snap.pop("seq", 0))
+    return seq, snap["state"], snap
 
 
 def read_json(path: Path) -> dict:
@@ -99,12 +129,76 @@ def current_stage(job: dict) -> str:
 
 def do_agent(job_id: str, session_id: str, prompt: str, messages: list[dict], selection: Selection,
              *, thinking: bool = True) -> None:
+    def step_for(round_no: int) -> dict:
+        steps = JOBS[job_id].setdefault("thinking_steps", [])
+        for step in steps:
+            if step["round"] == round_no:
+                return step
+        step = {"round": round_no, "reasoning": "", "note": "", "calls": []}
+        steps.append(step)
+        return step
+
     def on_tool(name: str) -> None:
         with LOCK:
             JOBS[job_id].update(stage=f"正在执行 {name}", is_clean=name == "hadoop_streaming")
+            job_notify(job_id)
+
+    def on_event(event: dict) -> None:
+        with LOCK:
+            job = JOBS.get(job_id)
+            if not job:
+                return
+            etype = event["type"]
+            round_no = int(event.get("round", 1))
+            if etype == "round_start":
+                step_for(round_no)
+                job["stage"] = f"第 {round_no} 轮思考中"
+                job["live_content"] = ""
+            elif etype == "reasoning_delta":
+                step = step_for(round_no)
+                step["reasoning"] += event.get("text", "")
+                job["stage"] = f"第 {round_no} 轮深度思考中"
+            elif etype == "content_delta":
+                step = step_for(round_no)
+                text = event.get("text", "")
+                if step["calls"] or step.get("_tools_planned"):
+                    step["note"] += text
+                else:
+                    job["live_content"] = job.get("live_content", "") + text
+                    job["stage"] = "正在撰写分析结论"
+            elif etype == "tool_planned":
+                step = step_for(round_no)
+                step["_tools_planned"] = True
+                if job.get("live_content"):
+                    step["note"] += job["live_content"]
+                    job["live_content"] = ""
+                job["stage"] = f"准备调用 {event.get('name', '')}"
+            elif etype == "tool_start":
+                step = step_for(round_no)
+                step["_tools_planned"] = True
+                if job.get("live_content"):
+                    step["note"] += job["live_content"]
+                    job["live_content"] = ""
+                step["calls"].append({
+                    "id": event.get("id", ""),
+                    "name": event.get("name", ""),
+                    "arguments": event.get("arguments") or {},
+                    "status": "running",
+                })
+                job["stage"] = f"正在执行 {event.get('name', '')}"
+            elif etype == "tool_done":
+                step = step_for(round_no)
+                rec = event.get("record") or {}
+                cid = rec.get("id")
+                for idx, call in enumerate(step["calls"]):
+                    if call.get("id") == cid:
+                        step["calls"][idx] = rec
+                        break
+            job_notify(job_id)
 
     try:
-        answer = MovieLensAgent().run(prompt, messages, on_tool, selection=selection, thinking=thinking)
+        answer = MovieLensAgent().run(prompt, messages, on_tool, selection=selection,
+                                    thinking=thinking, on_event=on_event)
         with LOCK:
             session = get_session(session_id)
             if session is None:
@@ -117,10 +211,14 @@ def do_agent(job_id: str, session_id: str, prompt: str, messages: list[dict], se
             })
             session["llm_messages"] = messages
             save_session(session)
-            JOBS[job_id].update(state="completed", answer=answer)
+            JOBS[job_id].update(state="completed", answer=answer, live_content="")
+            if answer.get("thinking_steps"):
+                JOBS[job_id]["thinking_steps"] = answer["thinking_steps"]
+            job_notify(job_id)
     except Exception as exc:  # noqa: BLE001 - Report background worker failures to job polling.
         with LOCK:
             JOBS[job_id].update(state="failed", error=str(exc))
+            job_notify(job_id)
 
 
 def do_graph(job_id: str) -> None:
@@ -128,9 +226,11 @@ def do_graph(job_id: str) -> None:
         report = build_graph()
         with LOCK:
             JOBS[job_id].update(state="completed", stage="知识图谱构建完成", graph_id=report["graph_id"])
+            job_notify(job_id)
     except Exception as exc:  # noqa: BLE001 - Report background worker failures to job polling.
         with LOCK:
             JOBS[job_id].update(state="failed", error=str(exc))
+            job_notify(job_id)
 
 
 def do_train(job_id: str, clean_task_id: str, run_id: str) -> None:
@@ -145,9 +245,11 @@ def do_train(job_id: str, clean_task_id: str, run_id: str) -> None:
             JOBS[job_id].update(state="completed" if process.returncode == 0 else "failed",
                                 error="训练未完成，请下载日志查看原因。" if process.returncode else None,
                                 log_url=f"/api/jobs/{run_id}/log")
+            job_notify(job_id)
     except Exception as exc:  # noqa: BLE001 - Report subprocess worker failures to job polling.
         with LOCK:
             JOBS[job_id].update(state="failed", error=str(exc))
+            job_notify(job_id)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -182,6 +284,52 @@ class Handler(BaseHTTPRequestHandler):
         with path.open("rb") as source:
             shutil.copyfileobj(source, self.wfile, length=1024 * 1024)
 
+    def stream_job(self, job_id: str) -> None:
+        with LOCK:
+            if job_id not in JOBS:
+                self.json(404, {"error": "任务不存在。"})
+                return
+            cond = job_condition(job_id)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        last_seq = -1
+        try:
+            while True:
+                payload = None
+                state = "running"
+                keepalive = False
+                with LOCK:
+                    snap = job_snapshot(job_id)
+                    if snap is None:
+                        break
+                    seq, state, body = snap
+                    if seq == last_seq and state == "running":
+                        cond.wait(timeout=15.0)
+                        snap = job_snapshot(job_id)
+                        if snap is None:
+                            break
+                        seq, state, body = snap
+                    if seq != last_seq or state != "running":
+                        last_seq = seq
+                        payload = json.dumps(body, ensure_ascii=False, default=str)
+                    else:
+                        keepalive = True
+                if payload is not None:
+                    self.wfile.write(f"event: state\ndata: {payload}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                    if state != "running":
+                        break
+                    time.sleep(0.035)
+                elif keepalive:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
+
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         if path in ("/health", "/_stcore/health"):
@@ -205,20 +353,18 @@ class Handler(BaseHTTPRequestHandler):
             session = get_session(path.rsplit("/", 1)[-1])
             self.json(200, {key: value for key, value in session.items() if key != "llm_messages"}) if session else self.json(404, {"error": "会话不存在。"})
         elif path.startswith("/api/jobs/"):
+            stream_match = re.fullmatch(r"/api/jobs/([A-Za-z0-9_-]{1,80})/stream", path)
+            if stream_match:
+                self.stream_job(stream_match[1])
+                return
             log_match = re.fullmatch(r"/api/jobs/([A-Za-z0-9_-]{1,80})/log", path)
             if log_match:
                 log = RUNTIME / "jobs" / log_match[1] / "logs" / "train.log"
                 self.file(log, True) if log.is_file() and log.resolve().is_relative_to(RUNTIME.resolve()) else self.json(404, {"error": "任务日志不存在。"})
                 return
             with LOCK:
-                job = JOBS.get(path.rsplit("/", 1)[-1])
-                if job:
-                    response = dict(job)
-                    if job["state"] == "running":
-                        response["stage"] = current_stage(job)
-                    self.json(200, response)
-                else:
-                    self.json(404, {"error": "任务不存在。"})
+                snap = job_snapshot(path.rsplit("/", 1)[-1])
+            self.json(200, snap[2]) if snap else self.json(404, {"error": "任务不存在。"})
         elif path == "/api/artifacts":
             self.json(200, public_artifacts(STORE, STORE.selection()))
         elif path.startswith("/api/artifacts/"):
@@ -261,6 +407,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             for job_id in [key for key, job in JOBS.items() if job.get("session_id") == session_id]:
                 del JOBS[job_id]
+                JOB_CONDS.pop(job_id, None)
         self.json(200, {"deleted": session_id})
 
     def do_POST(self) -> None:
@@ -340,7 +487,9 @@ class Handler(BaseHTTPRequestHandler):
                 job_id = uuid.uuid4().hex
                 JOBS[job_id] = {"id": job_id, "state": "running", "kind": "agent",
                                 "session_id": session_id, "stage": "正在调用 Agent 与分析工具",
-                                "started_at": time.time(), "is_clean": False}
+                                "started_at": time.time(), "is_clean": False,
+                                "thinking_steps": [], "live_content": "", "seq": 0}
+                job_condition(job_id)
                 POOL.submit(do_agent, job_id, session_id, prompt.strip(), messages, selection, thinking=thinking)
             self.json(202, {"job_id": job_id})
         elif path == "/api/train":
