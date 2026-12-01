@@ -25,21 +25,25 @@ function SubgraphChart({ graph }: { graph: any }) {
   useEffect(() => {
     if (!ref.current || !graph?.nodes?.length) return;
     const chart = echarts.init(ref.current);
-    const names = new Map<number, string>(graph.nodes.map((node: any) => [node.id, node.title]));
+    const nodeIds = new Set<string>(graph.nodes.map((node: any) => String(node.id)));
     chart.setOption({
       animation: false,
-      tooltip: { formatter: (params: any) => params.dataType === 'edge' ? '' : params.data.name },
+      tooltip: { formatter: (params: any) => params.dataType === 'edge' ? '' : (params.data?.title || params.data?.name || '') },
       series: [{
         type: 'graph', layout: 'force', roam: true, draggable: true,
         force: { repulsion: 70, edgeLength: 46, gravity: 0.08 },
         label: { show: false },
         lineStyle: { width: 0.6, opacity: 0.28, color: '#8ba3ad' },
-        emphasis: { focus: 'adjacency', label: { show: true, fontSize: 10 } },
+        emphasis: { focus: 'adjacency', label: { show: true, fontSize: 10, formatter: (params: any) => params.data?.title || params.data?.name || '' } },
         data: graph.nodes.map((node: any) => ({
-          name: node.title, symbolSize: 7,
+          name: String(node.id),
+          title: node.title,
+          symbolSize: 7,
           itemStyle: { color: palette[Math.abs(Number(node.community) || 0) % palette.length], opacity: 0.85 },
         })),
-        edges: graph.edges.map((edge: any) => ({ source: names.get(edge.source), target: names.get(edge.target) })),
+        edges: (graph.edges || [])
+          .filter((edge: any) => nodeIds.has(String(edge.source)) && nodeIds.has(String(edge.target)))
+          .map((edge: any) => ({ source: String(edge.source), target: String(edge.target) })),
       }],
     });
     const observer = new ResizeObserver(() => chart.resize());
