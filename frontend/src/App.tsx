@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { App as AntApp, Button, Drawer, Input, Layout, List, Modal, Tooltip, Typography } from 'antd';
-import { DeleteOutlined, FolderOpenOutlined, MenuUnfoldOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
+import { App as AntApp, Button, Drawer, Input, Layout, List, Tooltip, Typography } from 'antd';
+import { ApartmentOutlined, DeleteOutlined, FolderOpenOutlined, MenuUnfoldOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
 import { api, get, post, remove } from './api';
 import { Bootstrap, Job, Session, SessionSummary } from './types';
+import GraphBrowser from './components/GraphBrowser';
 import MessageView from './components/MessageView';
 import WorkspacePanel from './components/WorkspacePanel';
 
@@ -18,6 +19,13 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [graphOpen, setGraphOpen] = useState(false);
+  const [graphNode, setGraphNode] = useState<string | undefined>(undefined);
+
+  const openGraph = useCallback((target?: string) => {
+    setGraphNode(target);
+    setGraphOpen(true);
+  }, []);
 
   const refreshBootstrap = useCallback(async () => {
     const data = await get<Bootstrap>('/api/bootstrap');
@@ -88,16 +96,20 @@ export default function App() {
       <Header className="topbar">
         <Button className="mobile-button" type="text" icon={<MenuUnfoldOutlined />} onClick={() => setHistoryOpen(true)} aria-label="打开历史对话" />
         <Typography.Title level={5} ellipsis={{ tooltip: title }}>{title}</Typography.Title>
+        {bootstrap?.graph?.available && (
+          <Button type="default" icon={<ApartmentOutlined />} onClick={() => openGraph()} className="analysis-button">浏览图谱</Button>
+        )}
         <Button className="analysis-button" type="default" icon={<FolderOpenOutlined />} onClick={() => setWorkspaceOpen((value) => !value)} aria-expanded={workspaceOpen}>分析资料</Button>
       </Header>
       {bootstrap && (bootstrap.version_errors?.length || !bootstrap.deepseek_configured || !bootstrap.graph?.available) ? <div className="setup-notice">{[...(bootstrap.version_errors || []), !bootstrap.deepseek_configured ? '请配置 DeepSeek API 后再开始分析。' : '', !bootstrap.graph?.available ? '知识图谱尚未构建，推荐、图挖掘与链接分析需先在右侧“分析资料”构建图谱。' : ''].filter(Boolean).join(' ')}</div> : null}
       <Content className="conversation" aria-busy={Boolean(job)}><MessageView messages={session?.messages || []} running={job ? runningText : undefined} onPrompt={sendPrompt} /></Content>
       <div className="composer-wrap"><div className="composer">
-        <Input.TextArea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown} placeholder="输入你的分析问题…" autoSize={{ minRows: 2, maxRows: 5 }} maxLength={4000} disabled={Boolean(job) || busy} />
-        <div className="composer-footer"><Button type="primary" shape="circle" aria-label="发送" title="发送" icon={<SendOutlined />} onClick={() => sendPrompt()} loading={busy} disabled={!input.trim() || Boolean(job)} /></div>
+        <Input.TextArea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown} placeholder="输入你的分析问题…" autoSize={{ minRows: 1, maxRows: 5 }} maxLength={4000} disabled={Boolean(job) || busy} />
+        <div className="composer-footer"><span className="composer-hint">Enter 发送 · Shift+Enter 换行</span><Button type="primary" shape="circle" aria-label="发送" title="发送" icon={<SendOutlined />} onClick={() => sendPrompt()} loading={busy} disabled={!input.trim() || Boolean(job)} /></div>
       </div></div>
     </Layout>
-    <aside className="workspace-aside" aria-label="分析资料"><div className="workspace-header"><Typography.Title level={5}>分析资料</Typography.Title><Button type="text" onClick={() => setWorkspaceOpen(false)}>关闭</Button></div><WorkspacePanel data={bootstrap} onRefresh={refreshBootstrap} disabled={Boolean(job) || busy} /></aside>
+    <aside className="workspace-aside" aria-label="分析资料"><div className="workspace-header"><Typography.Title level={5}>分析资料</Typography.Title><Button type="text" onClick={() => setWorkspaceOpen(false)}>关闭</Button></div><WorkspacePanel data={bootstrap} onRefresh={refreshBootstrap} onOpenGraph={openGraph} disabled={Boolean(job) || busy} /></aside>
+    <GraphBrowser open={graphOpen} initialNode={graphNode} onClose={() => setGraphOpen(false)} />
     <Drawer title="历史对话" placement="left" open={historyOpen} onClose={() => setHistoryOpen(false)} width={300}><List size="small" dataSource={sessions} locale={{ emptyText: '新建对话后会保存在这里。' }} renderItem={(item) => { const label = item.title || '新对话'; return <List.Item actions={[<Button type="text" danger icon={<DeleteOutlined />} key="delete" onClick={(event) => { event.stopPropagation(); deleteSession(item); }} />]} onClick={() => openSession(item.id)}><List.Item.Meta title={<span title={label}>{label}</span>} /></List.Item>; }} /></Drawer>
   </Layout>;
 }

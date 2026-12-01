@@ -1,17 +1,20 @@
 import { useState } from 'react';
-import { Alert, Button, Card, Collapse, Descriptions, Divider, Empty, List, Select, Space, Tag, Typography } from 'antd';
-import { DownloadOutlined, PlayCircleOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Collapse, Descriptions, Empty, List, Select, Tag, Typography } from 'antd';
+import { ApartmentOutlined, DownloadOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import { api, post } from '../api';
-import GraphBrowser from './GraphBrowser';
 import { Bootstrap, Job } from '../types';
 import { count, fileSize, pct, when } from '../format';
 
-type Props = { data: Bootstrap | null; onRefresh: () => Promise<any>; disabled?: boolean };
+type Props = {
+  data: Bootstrap | null;
+  onRefresh: () => Promise<any>;
+  onOpenGraph: (node?: string) => void;
+  disabled?: boolean;
+};
 
-export default function WorkspacePanel({ data, onRefresh, disabled }: Props) {
+export default function WorkspacePanel({ data, onRefresh, onOpenGraph, disabled }: Props) {
   const [training, setTraining] = useState(false);
   const [graphBuilding, setGraphBuilding] = useState(false);
-  const [graphOpen, setGraphOpen] = useState(false);
   const [status, setStatus] = useState('');
   if (!data) return <Card loading />;
   const cleanRows = data.versions?.clean || [];
@@ -54,8 +57,25 @@ export default function WorkspacePanel({ data, onRefresh, disabled }: Props) {
   const downloadList = (items: any[]) => items.length ? <List size="small" dataSource={items} renderItem={(item) => <List.Item actions={[<Button type="link" size="small" icon={<DownloadOutlined />} href={item.url} download key="download">下载</Button>]}><List.Item.Meta title={item.label} description={fileSize(item.size)} /></List.Item>} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="完成清洗或训练后可下载" />;
   return <div className="workspace-panel">
     {notices.length > 0 && <Alert type="warning" showIcon message={notices.join(' ')} />}
+    <Card title="知识图谱" size="small" className="workspace-card">
+      {data.graph?.available ? <>
+        <Descriptions size="small" column={1} items={[
+          { key: 'built', label: '构建时间', children: when(data.graph.built_at) },
+          { key: 'counts', label: '实体 / 关系', children: `${count(data.graph.counts?.nodes)} / ${count(data.graph.counts?.edges)}` },
+          { key: 'coverage', label: '类型 / 画像覆盖', children: `${pct(data.graph.coverage?.movies_with_genre)} / ${pct(data.graph.coverage?.users_with_profile ?? data.graph.coverage?.users_with_cluster)}` },
+          { key: 'validation', label: '校验与对齐', children: <>{data.graph.validation?.ok ? <Tag color="green">校验通过</Tag> : <Tag color="red">校验未通过</Tag>}{data.graph.matches_selection ? <Tag color="blue">版本一致</Tag> : <Tag color="orange">需重建</Tag>}</> },
+        ]} />
+        {!data.graph.matches_selection && <Alert type="warning" showIcon message="图谱与当前清洗数据/实验不一致，请重建后再使用图谱任务。" style={{ marginBottom: 10 }} />}
+        <div className="workspace-actions">
+          <Button type="primary" block icon={<ApartmentOutlined />} onClick={() => onOpenGraph()}>浏览知识图谱</Button>
+          <Button block icon={<PlayCircleOutlined />} onClick={buildGraph} loading={graphBuilding} disabled={disabled || training}>重建知识图谱</Button>
+        </div>
+      </> : <>
+        <Alert type="info" showIcon message="尚未构建知识图谱" description="推荐、图挖掘与链接分析需要先构建图谱。" style={{ marginBottom: 10 }} />
+        <Button type="primary" block icon={<PlayCircleOutlined />} onClick={buildGraph} loading={graphBuilding} disabled={disabled || training}>构建知识图谱</Button>
+      </>}
+    </Card>
     <Card title="版本选择" size="small" className="workspace-card">
-      <Typography.Paragraph type="secondary">清洗数据与分析实验独立管理，可切换已有版本复用结果。</Typography.Paragraph>
       <Typography.Text strong>清洗数据</Typography.Text>
       <Select aria-label="选择清洗数据版本" value={data.selection.clean_task_id} onChange={(id) => choose('clean', id)} disabled={disabled || training} className="full-width" placeholder="尚无清洗结果" options={cleanRows.map((item) => ({ value: item.task_id, disabled: !item.available, label: `${when(item.created_at)} · ${count(item.ratings)} 条评分${item.available ? '' : '（文件缺失）'}` }))} />
       <Typography.Paragraph type="secondary" className="field-help">用于质量查询、清洗报告下载和下一次训练。</Typography.Paragraph>
@@ -65,35 +85,17 @@ export default function WorkspacePanel({ data, onRefresh, disabled }: Props) {
       <Button block icon={<PlayCircleOutlined />} onClick={train} loading={training} disabled={disabled || !data.quality?.available || !data.selection.clean_task_id}>开始训练六种模型</Button>
       {status && <Typography.Paragraph className="workspace-status">{status}</Typography.Paragraph>}
     </Card>
-    <Card title="知识图谱" size="small" className="workspace-card">
-      {data.graph?.available ? <>
-        <Descriptions size="small" column={1} items={[
-          { key: 'id', label: '图谱版本', children: data.graph.graph_id },
-          { key: 'built', label: '构建时间', children: when(data.graph.built_at) },
-          { key: 'counts', label: '实体 / 关系', children: `${count(data.graph.counts?.nodes)} / ${count(data.graph.counts?.edges)}` },
-          { key: 'coverage', label: '电影类型覆盖', children: pct(data.graph.coverage?.movies_with_genre) },
-          { key: 'validation', label: '校验结果', children: data.graph.validation?.ok ? <Tag color="green">通过</Tag> : <Tag color="red">未通过</Tag> },
-        ]} />
-        {!data.graph.matches_selection && <Alert type="warning" showIcon message="图谱与当前清洗数据/实验不一致，请重建后再使用图谱任务。" />}
-        <Button block icon={<PlayCircleOutlined />} onClick={buildGraph} loading={graphBuilding} disabled={disabled || training}>重建知识图谱</Button>
-        <Button block onClick={() => setGraphOpen(true)}>浏览知识图谱</Button>
-      </> : <>
-        <Alert type="info" showIcon message="尚未构建知识图谱" description="推荐、图挖掘与链接分析需要先在图谱构建完成后运行。" />
-        <Button block icon={<PlayCircleOutlined />} onClick={buildGraph} loading={graphBuilding} disabled={disabled || training}>构建知识图谱</Button>
-      </>}
-    </Card>
-    <Card title="当前数据" size="small" className="workspace-card">
+    <Card title="当前数据与报告" size="small" className="workspace-card">
       <Descriptions size="small" column={1} items={[
-        { key: 'clean', label: '清洗版本', children: data.quality?.data_version || '—' },
-        { key: 'experiment', label: '实验版本', children: data.experiment?.experiment_id || '—' },
-        { key: 'source', label: '训练数据', children: data.experiment?.data_version || '—' },
         { key: 't1', label: '训练截止 T1', children: data.quality?.boundaries?.T1 || '—' },
         { key: 't2', label: '验证截止 T2', children: data.quality?.boundaries?.T2 || '—' },
         { key: 'split', label: '训练 / 验证 / 测试', children: data.quality?.split_counts ? Object.values(data.quality.split_counts).map(count).join(' / ') : '—' },
       ]} />
-      <Collapse ghost items={[{ key: 'ids', label: '查看完整版本编号', children: <pre>{JSON.stringify(data.selection, null, 2)}</pre> }]} />
+      <Collapse ghost items={[
+        { key: 'ids', label: '查看完整版本编号', children: <pre>{JSON.stringify({ ...data.selection, graph_id: data.graph?.graph_id, clean_version: data.quality?.data_version }, null, 2)}</pre> },
+        { key: 'reports', label: `报告下载（${reports.length}）`, children: downloadList(reports) },
+        { key: 'data-files', label: `数据文件（${dataFiles.length}）`, children: downloadList(dataFiles) },
+      ]} />
     </Card>
-    <GraphBrowser open={graphOpen} onClose={() => setGraphOpen(false)} />
-    <Card title="报告下载" size="small" className="workspace-card">{downloadList(reports)}<Collapse ghost items={[{ key: 'data-files', label: '数据文件', children: downloadList(dataFiles) }]} /></Card>
   </div>;
 }
