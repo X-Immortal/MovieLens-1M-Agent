@@ -449,7 +449,6 @@ export default function App() {
             <Popover open={examplesOpen} onOpenChange={setExamplesOpen} trigger="click" placement="topLeft" content={examplesContent} title="选择示例问题">
               <button type="button" className="composer-pill"><QuestionCircleOutlined /><span>示例</span></button>
             </Popover>
-            <span className="composer-hint">Enter 发送 · Shift+Enter 换行</span>
           </div>
           <Button type="primary" shape="circle" aria-label="发送" title="发送" icon={<SendOutlined />} onClick={() => sendPrompt()} loading={busy} disabled={!input.trim() || Boolean(job)} />
         </div>

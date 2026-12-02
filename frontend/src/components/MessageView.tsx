@@ -103,28 +103,27 @@ function ThinkingBox({ steps, durationMs, thinkingEnabled, live, startedAt, stag
 
   if (!steps.length && !live) {
     if (thinkingEnabled === false || (thinkingEnabled === undefined && durationMs === undefined)) return null;
-    const sec = durationMs !== undefined ? ` · 用时 ${(durationMs / 1000).toFixed(1)}s` : '';
-    return <div className="thinking-empty-note"><BulbOutlined /><span>已完成思考{sec}（本次直接作答，模型未展开思维链）</span></div>;
+    const sec = durationMs !== undefined ? ` · ${(durationMs / 1000).toFixed(1)}s` : '';
+    return <div className="thinking-empty-note"><BulbOutlined /><span>直接作答{sec}</span></div>;
   }
-  const hasReasoning = steps.some((step) => Boolean(step.reasoning?.trim()));
   const totalCalls = steps.reduce((acc, step) => acc + (step.calls?.length || 0), 0);
   const durationLabel = live
     ? `${elapsed.toFixed(1)}s`
     : durationMs !== undefined
-      ? `用时 ${(durationMs / 1000).toFixed(1)}s`
+      ? `${(durationMs / 1000).toFixed(1)}s`
       : '';
 
   const label = <span className="thinking-title">
     {live ? <span className="thinking-pulse" aria-hidden="true" /> : <BulbOutlined />}
-    <span>{live ? (stage || '正在深度思考') : '思维与分析过程'}</span>
+    <span>{live ? (stage || '正在推理') : '推理过程'}</span>
     <span className="thinking-meta">
       {[
-        steps.length ? `${steps.length} 轮推理` : '',
-        totalCalls > 0 ? `${totalCalls} 次工具调用` : '',
+        steps.length ? `${steps.length} 轮` : '',
+        totalCalls > 0 ? `${totalCalls} 次工具` : '',
         durationLabel,
       ].filter(Boolean).join(' · ')}
     </span>
-    {live ? <Tag color="processing">思考中</Tag> : hasReasoning ? <Tag color="blue">含思维链</Tag> : null}
+    {live && <Tag color="processing">思考中</Tag>}
   </span>;
 
   return <Collapse
@@ -137,7 +136,7 @@ function ThinkingBox({ steps, durationMs, thinkingEnabled, live, startedAt, stag
       label,
       children: <div className="thinking-rounds">
         {steps.length === 0 && live && (
-          <div className="thinking-wait">正在启动推理引擎并规划工具调用<span className="thinking-cursor" aria-hidden="true" /></div>
+          <div className="thinking-wait">正在启动推理<span className="thinking-cursor" aria-hidden="true" /></div>
         )}
         {steps.map((step, idx) => {
           const isCurrent = Boolean(live) && idx === steps.length - 1;
@@ -189,7 +188,6 @@ function QualityResult({ report }: { report: any }) {
     {table(['维度', '清洗前', '清洗后', '变化'], Object.keys(quality.before).map((key) => [labels[key] || key, num(quality.before[key], 2), num(quality.after[key], 2), `${quality.after[key] - quality.before[key] >= 0 ? '+' : ''}${num(quality.after[key] - quality.before[key], 2)}`]), 'quality-score')}
     <Typography.Title level={5}>数据处置</Typography.Title>
     {table(['数据', '清洗前', '清洗后', '修复', '去重', '冲突隔离', '无效隔离'], Object.entries(report.cleaning || {}).map(([name, row]: [string, any]) => [tables[name] || name, quality.summaries?.before?.[name]?.total, row.cleaned, row.repaired, row.duplicates, row.conflicts, row.rejected]), 'cleaning-actions')}
-    <Text type="secondary">修复计数属于保留记录；去重和隔离表示移除记录，隔离数据未被修复。</Text>
   </>;
 }
 
@@ -200,7 +198,7 @@ function ClassificationResult({ results }: { results: any[] }) {
     <Typography.Title level={5}>高分预测</Typography.Title>
     <Descriptions size="small" column={2} items={[{ key: 'movie', label: '电影', children: first.movie_title }, { key: 'user', label: '用户 / 电影', children: `${first.UserID} / ${first.MovieID}` }]} />
     {table(['模型', '高分概率', '阈值', '预测结果'], results.map((item) => [algorithmName(item.tool), pct(item.positive_probability), pct(item.threshold), item.predicted_high_rating ? '高分' : '非高分']), 'classification-predict')}
-    <Text type="secondary">高分指评分 ≥ 4。{first.target_pair_in_training ? '该组合曾在训练期出现，本次估计已扣除其历史评分。' : ''}</Text>
+    <Text type="secondary">评分 ≥ 4 为高分{first.target_pair_in_training ? '；已扣除训练期该条历史评分。' : '。'}</Text>
     {[...new Set(results.map((item) => item.history_warning).filter(Boolean))].map((warning) => <Typography.Paragraph type="warning" key={warning}>{warning}</Typography.Paragraph>)}
   </>;
 }
@@ -211,7 +209,7 @@ function ClusteringResult({ results }: { results: any[] }) {
     <Typography.Title level={5}>用户群体</Typography.Title>
     {table(['算法', '群体数', '轮廓系数', ...(first.UserID ? [`用户 ${first.UserID} 的群体`] : [])], results.map((item) => [algorithmName(item.tool), item.n_clusters, num(item.silhouette, 5), ...(first.UserID ? [item.cluster] : [])]), 'clustering')}
     {first.selected_users && table(['用户', ...results.map((item) => algorithmName(item.tool))], first.selected_users.map((row: any) => [row.UserID, ...results.map((item) => item.selected_users?.find((user: any) => user.UserID === row.UserID)?.cluster)]), 'selected-clusters')}
-    <Text type="secondary">基于 {count(first.users)} 名用户的训练期偏好画像。</Text>
+    <Text type="secondary">训练期 {count(first.users)} 名用户画像。</Text>
     {[...new Set(results.map((item) => item.history_warning).filter(Boolean))].map((warning) => <Typography.Paragraph type="warning" key={warning}>{warning}</Typography.Paragraph>)}
   </>;
 }
@@ -247,11 +245,12 @@ function Evidence({ answer }: { answer: Answer }) {
     const split = item.split_counts || item.time_split?.after || (counts ? { train: counts.train_ratings, validation: counts.validation_ratings, test: counts.test_ratings } : undefined);
     return [`${dataVersion}:${rule}:${t1}:${t2}`, { data_version: dataVersion, rule_version: rule, boundaries: { T1: t1, T2: t2 }, split_counts: split }];
   })).values()];
-  return <Collapse className="evidence" items={[{ key: 'evidence', label: '分析依据与版本明细', children: <>
+  return <Collapse className="evidence" items={[{ key: 'evidence', label: '依据与版本', children: <>
     {contexts.map((item: any) => <Descriptions key={item.data_version} size="small" column={1} title="时间切分与规则" items={[{ key: 'rule', label: '规则', children: item.rule_version }, { key: 't1', label: 'T1', children: item.boundaries.T1 }, { key: 't2', label: 'T2', children: item.boundaries.T2 }, { key: 'split', label: '训练 / 验证 / 测试', children: [item.split_counts?.train, item.split_counts?.validation, item.split_counts?.test].map(count).join(' / ') }]} />)}
-    {answer.experiment_id && <Tag color="blue">关联实验：{answer.experiment_id}（{versionTime(answer.experiment_id)}）</Tag>}
-    {answer.data_version && <Tag>清洗版本：{answer.data_version}</Tag>}
-    {answer.tool_calls?.length ? <Collapse items={[{ key: 'calls', label: `原始工具调用 JSON（${answer.tool_calls.length}）`, children: <pre>{JSON.stringify(answer.tool_calls, null, 2)}</pre> }]} /> : null}
+    {answer.experiment_id && <Tag color="blue">实验：{answer.experiment_id}（{versionTime(answer.experiment_id)}）</Tag>}
+    {answer.data_version && <Tag>清洗：{answer.data_version}</Tag>}
+    <Text type="secondary" style={{ display: 'block', marginTop: 6 }}>注：用户性别、年龄、职业、邮编由自愿填写且未经核验。</Text>
+    {answer.tool_calls?.length ? <Collapse items={[{ key: 'calls', label: `工具调用 JSON（${answer.tool_calls.length}）`, children: <pre>{JSON.stringify(answer.tool_calls, null, 2)}</pre> }]} /> : null}
   </> }]} />;
 }
 
@@ -436,7 +435,6 @@ export default function MessageView({ sessionId, messages, running, liveJob, bus
 
   if (!messages.length && !running) return <section className="welcome">
     <h2>想了解电影评分的哪一面？</h2>
-    <p>覆盖数据清洗质量、评分预测、群体降维，以及基于知识图谱的推荐、社区发现与链接分析。</p>
     <div className="prompt-grid">
       {welcomePrompts.map((item) => (
         <button className="prompt-card" type="button" key={item.prompt} onClick={() => onPrompt?.(item.prompt)}>

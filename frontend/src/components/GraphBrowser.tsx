@@ -282,7 +282,7 @@ export default function GraphBrowser({ open, initialNode, graphId, onClose }: Pr
               <Button key={item.id} size="small" onClick={() => load(item.id)} disabled={loading}>{item.label}</Button>
             ))}
             <Tag color="blue">图谱 {data?.graph?.graph_id || '—'}</Tag>
-            <Tag>显示 {data?.nodes?.length ?? 0} / 邻域 {data?.graph?.nodes ?? 0} 节点 · {data?.edges?.length ?? 0} 关系</Tag>
+            <Tag>{data?.nodes?.length ?? 0} / {data?.graph?.nodes ?? 0} 节点 · {data?.edges?.length ?? 0} 关系</Tag>
           </Space>
           <Space wrap className="graph-view-tools">
             <Segmented
@@ -316,7 +316,6 @@ export default function GraphBrowser({ open, initialNode, graphId, onClose }: Pr
               {cat.name}
             </span>
           ))}
-          <span className="legend-tip">滚轮缩放 / 拖拽节点或平移画布 / 点击节点展开邻域 / 悬停连线查看评分或关系</span>
         </div>
       </div>
       {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 8 }} />}

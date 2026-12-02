@@ -123,7 +123,7 @@ export default function WorkspacePanel({ data, activeTab = 'versions', onTabChan
         <List.Item.Meta title={item.label} description={fileSize(item.size)} />
       </List.Item>
     )} />
-    : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="完成清洗、训练或图谱构建后可下载" />;
+    : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无文件" />;
 
   const versionJson = JSON.stringify({
     ...data.selection,
@@ -162,11 +162,10 @@ export default function WorkspacePanel({ data, activeTab = 'versions', onTabChan
         <div className="workspace-section">
           <Typography.Text strong>清洗数据</Typography.Text>
           <Select aria-label="选择清洗数据版本" value={data.selection.clean_task_id} onChange={(id) => choose('clean', id)} disabled={disabled || training} className="full-width" placeholder="尚无清洗结果" options={cleanRows.map((item) => ({ value: item.task_id, disabled: !item.available, label: `${when(item.created_at)} · ${count(item.ratings)} 条评分${item.available ? '' : '（文件缺失）'}` }))} />
-          <Typography.Paragraph type="secondary" className="field-help">用于质量查询、清洗报告下载和下一次训练。</Typography.Paragraph>
-          <Typography.Text strong>分析实验</Typography.Text>
+          <Typography.Text strong style={{ display: 'block', marginTop: 12 }}>分析实验</Typography.Text>
           <Select aria-label="选择分析实验版本" value={data.selection.experiment_id} onChange={(id) => choose('experiment', id)} disabled={disabled || training} className="full-width" placeholder="尚无训练结果" options={experimentRows.map((item) => ({ value: item.experiment_id, disabled: !item.available, label: `${when(item.created_at)} · ${item.components} 维 · ${item.clusters.kmeans} 群${item.available ? '' : '（文件缺失）'}` }))} />
-          <Typography.Paragraph type="secondary" className="field-help">{source ? `训练来源：${when(source.created_at)} 的清洗结果。` : '完成训练后，在这里选择用于预测、分群和降维的实验。'}</Typography.Paragraph>
-          <Button type={!data.model_ready ? 'primary' : 'default'} block icon={<PlayCircleOutlined />} onClick={train} loading={training} disabled={disabled || !data.quality?.available || !data.selection.clean_task_id}>开始训练六种模型</Button>
+          {source && <Typography.Paragraph type="secondary" className="field-help">来源：{when(source.created_at)}</Typography.Paragraph>}
+          <Button type={!data.model_ready ? 'primary' : 'default'} block icon={<PlayCircleOutlined />} onClick={train} loading={training} disabled={disabled || !data.quality?.available || !data.selection.clean_task_id} style={{ marginTop: 10 }}>训练分析模型</Button>
         </div>
         <div className="workspace-section">
           <Typography.Text strong className="workspace-subhead">当前数据切分</Typography.Text>
@@ -196,7 +195,6 @@ export default function WorkspacePanel({ data, activeTab = 'versions', onTabChan
               label: `${when(item.created_at)} · 高分≥${item.config?.high_rating ?? 4} · 支撑≥${item.config?.min_support ?? 5} · Top-${item.config?.top_k ?? 20}${item.available ? (item.matches_selection ? '' : '（来源不同）') : '（不可用）'}`,
             }))}
           />
-          <Typography.Paragraph type="secondary" className="field-help">支持同一清洗/实验数据按不同阈值构建多版图谱并切换对照。</Typography.Paragraph>
           {data.graph?.available ? <>
             <Descriptions size="small" column={1} items={[
               { key: 'built', label: '构建时间', children: when(data.graph.built_at) },
@@ -234,7 +232,7 @@ export default function WorkspacePanel({ data, activeTab = 'versions', onTabChan
             <Typography.Paragraph type="warning" className="field-help">当前所选实验并非基于当前清洗数据训练，请先在“版本训练”对齐来源。</Typography.Paragraph>
           )}
           <Button type={data.graph?.available ? 'default' : 'primary'} block icon={<PlayCircleOutlined />} onClick={buildGraph} loading={graphBuilding} disabled={disabled || training || !sourceAligned || !data.model_ready}>
-            {data.graph?.available ? '按当前参数构建新图谱' : '构建知识图谱'}
+            {data.graph?.available ? '重建图谱' : '构建知识图谱'}
           </Button>
         </div>
       </div>
@@ -253,7 +251,7 @@ export default function WorkspacePanel({ data, activeTab = 'versions', onTabChan
         <div className="workspace-section">
           <Collapse ghost items={[{
             key: 'ids',
-            label: '完整版本编号与溯源',
+            label: '版本编号 JSON',
             children: <>
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
                 <Button size="small" type="text" icon={copiedIds ? <CheckOutlined /> : <CopyOutlined />} onClick={copyVersionIds}>{copiedIds ? '已复制' : '复制 JSON'}</Button>

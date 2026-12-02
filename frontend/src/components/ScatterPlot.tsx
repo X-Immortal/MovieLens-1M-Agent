@@ -78,8 +78,7 @@ export default function ScatterPlot({ rows = [], title, experimentId }: Props) {
         <Button size="small" icon={<FullscreenOutlined />} onClick={() => setExpanded(true)}>放大查看</Button>
       </div>
     </div>
-    <div className="plot" ref={ref} role="img" aria-label={`${title} 用户前两个分量的散点图`} />
-    <p className="plot-note">颜色对应原始画像空间的 K-Means 群体。</p>
+    <div className="plot" ref={ref} role="img" title="颜色对应原始画像空间的 K-Means 群体" aria-label={`${title} 用户前两个分量的散点图`} />
     <Modal
       open={expanded}
       onCancel={() => setExpanded(false)}
@@ -90,7 +89,7 @@ export default function ScatterPlot({ rows = [], title, experimentId }: Props) {
       destroyOnClose
     >
       <div className="scatter-modal-plot" ref={setModalEl} role="img" aria-label={`${title} 散点图全屏视图`} />
-      <p className="plot-note">颜色对应原始画像空间的 K-Means 群体；鼠标悬停点位查看用户编号与坐标。</p>
+      <p className="plot-note">颜色对应原始画像空间的 K-Means 群体。</p>
     </Modal>
   </div>;
 }

@@ -168,6 +168,7 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
 .legend-tip { margin-left: auto; color: #7f91a0; }
+.subgraph-expand-btn { margin-left: auto; }
 .graph-canvas-row { display: flex; gap: 12px; }
 .graph-canvas { flex: 1 1 auto; height: min(520px, 64vh); min-height: 360px; border: 1px solid #e1e6eb; border-radius: 8px; background: #fbfcfd; }
 .graph-detail { width: 300px; flex: 0 0 300px; max-height: min(520px, 64vh); overflow: auto; border-left: 1px solid #e1e6eb; padding-left: 12px; }

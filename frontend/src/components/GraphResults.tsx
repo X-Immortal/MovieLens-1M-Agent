@@ -138,10 +138,9 @@ function SubgraphChart({ graph, onInspectNode }: { graph: any } & InspectProps) 
   ));
 
   return <div className="subgraph-wrap">
-    <div className="subgraph-legend">
+    <div className="subgraph-legend" title="滚轮缩放、拖拽画布或点击节点查看图谱">
       {legendItems}
-      <span className="legend-tip">前三个社区代表性子图 · 滚轮缩放 / 点击节点跳转图谱浏览器</span>
-      <Button size="small" icon={<FullscreenOutlined />} onClick={() => setExpanded(true)}>放大全屏</Button>
+      <Button size="small" className="subgraph-expand-btn" icon={<FullscreenOutlined />} onClick={() => setExpanded(true)}>放大全屏</Button>
     </div>
     <div className="subgraph-plot" ref={ref} role="img" aria-label="代表性子图" />
     <Modal
@@ -155,7 +154,6 @@ function SubgraphChart({ graph, onInspectNode }: { graph: any } & InspectProps) 
     >
       <div className="subgraph-legend subgraph-legend-modal">
         {legendItems}
-        <span className="legend-tip">滚轮缩放 / 拖拽节点或画布 / 点击电影节点打开邻域图谱</span>
       </div>
       <div className="subgraph-modal-plot" ref={setModalEl} role="img" aria-label="代表性社区子图全屏视图" />
     </Modal>
@@ -226,7 +224,7 @@ function DataBasis({ basis }: { basis: any }) {
   if (!basis) return null;
   const counts = basis.counts || {};
   const source = basis.source || {};
-  const label = `共同数据基础 · ${basis.graph_id}（${count(counts.nodes)} 实体 / ${count(counts.edges)} 关系 · ${basis.validation?.ok ? '校验通过' : '未通过'} · 截止 ${String(source.T1 || '').slice(0, 10) || '—'}）`;
+  const label = `图谱 ${basis.graph_id} · ${count(counts.nodes)} 实体 / ${count(counts.edges)} 关系 · ${basis.validation?.ok ? '校验通过' : '未通过'}`;
   return <Collapse ghost className="data-basis-bar" items={[{
     key: 'basis',
     label,
@@ -261,10 +259,11 @@ export function RecommendationResult({ results, onInspectNode }: { results: any[
           <EvidenceItems key={`ev-${row.movie_id}`} items={row.evidence} onInspectNode={onInspectNode} />,
         ]), `recommend-${item.tool}`)}
         <Text type="secondary">
-          候选 {count(item.metrics?.candidate_movies)} 部；最少共评 {count(item.params?.min_common ?? 3)} 次；
-          {item.tool === 'recommend_uu' ? `相似邻居 ${count(item.metrics?.neighbors)} 个（上限 ${count(item.params?.k_neighbors ?? 50)}），最高相似度 ${num(item.metrics?.max_similarity, 3)}` : `每部候选取至多 ${count(item.params?.top_k_similar ?? 10)} 部相似电影加权`}。
-          {val?.matched ? ` 验证 MAE ${num(val.mae, 3)} / 测试 MAE ${num(test?.mae, 3)}。` : ''}
-          {' '}注：用户性别、年龄、职业、邮编由自愿填写且未经核验。
+          候选 {count(item.metrics?.candidate_movies)} 部 · 共评 ≥ {count(item.params?.min_common ?? 3)} ·{' '}
+          {item.tool === 'recommend_uu'
+            ? `邻居 ${count(item.metrics?.neighbors)}/${count(item.params?.k_neighbors ?? 50)} · 最高相似度 ${num(item.metrics?.max_similarity, 3)}`
+            : `取前 ${count(item.params?.top_k_similar ?? 10)} 相似片`}
+          {val?.matched ? ` · 验证 MAE ${num(val.mae, 3)} / 测试 MAE ${num(test?.mae, 3)}` : ''}
         </Text>
       </div>,
     };
@@ -297,22 +296,19 @@ export function MiningResult({ results, onInspectNode }: { results: any[] } & In
     key: item.tool || item.algorithm,
     label: algoLabel(item),
     content: <div className="algorithm-block">
-      <Descriptions size="small" column={3} items={[
-        { key: 'k', label: '社区数', children: count(item.community_count) },
-        { key: 'q', label: '模块度', children: num(item.modularity, 3) },
-        { key: 's', label: '轮廓系数', children: item.silhouette === undefined ? '—' : num(item.silhouette, 3) },
-        { key: 'n', label: '图节点', children: count(item.graph?.nodes) },
-        { key: 'e', label: '图边', children: count(item.graph?.edges) },
-        { key: 't', label: '耗时', children: `${num(item.seconds, 2)} 秒` },
-      ]} />
+      <Text type="secondary" style={{ display: 'block', marginBottom: 6 }}>
+        {results.length > 1
+          ? `图节点 ${count(item.graph?.nodes)} · 图边 ${count(item.graph?.edges)}`
+          : `${count(item.community_count)} 个社区 · 模块度 ${num(item.modularity, 3)}${item.silhouette === undefined ? '' : ` · 轮廓系数 ${num(item.silhouette, 3)}`} · ${count(item.graph?.nodes)} 节点 / ${count(item.graph?.edges)} 边 · ${num(item.seconds, 2)}s`}
+        {item.focus_movie?.title && <> · 《<NodeLink nodeId={`movie:${item.focus_movie.movie_id}`} label={item.focus_movie.title} onInspectNode={onInspectNode} />》位于社区 {item.focus_movie.community ?? '—'}</>}
+      </Text>
       {table(['社区', '规模', '代表电影', '主要类型', '内部边', '割导'], (item.communities || []).map((community: any) => [
         community.community, count(community.size),
-        <span className="inline-links" key={`c-${community.community}`}>{(community.top_movies || []).slice(0, 4).map((movie: any, idx: number) => (
+        <span className="inline-links" key={`c-${community.community}`}>{(community.top_movies || []).slice(0, 2).map((movie: any, idx: number) => (
           <span key={movie.movie_id}>{idx > 0 && '；'}<NodeLink nodeId={`movie:${movie.movie_id}`} label={movie.title} onInspectNode={onInspectNode} /></span>
         ))}</span>,
         (community.genres || []).join('、'), count(community.internal_edges), num(community.conductance, 3),
       ]), `mining-${item.tool || item.algorithm}`)}
-      {item.focus_movie?.title && <Text type="secondary">《<NodeLink nodeId={`movie:${item.focus_movie.movie_id}`} label={item.focus_movie.title} onInspectNode={onInspectNode} />》位于社区 {item.focus_movie.community ?? '—'}。</Text>}
       {item.subgraph?.nodes?.length ? <SubgraphChart graph={item.subgraph} onInspectNode={onInspectNode} /> : null}
     </div>,
   }));
@@ -353,7 +349,7 @@ export function LinkResult({ results, onInspectNode }: { results: any[] } & Insp
       content: <div className="algorithm-block">
         <Title level={5}>{methodLabel(item)}</Title>
         {table(headers, rows, `link-${item.tool || item.method}`)}
-        <Text type="secondary">迭代 {count(item.metrics?.iterations)} 轮，残差 {num(item.metrics?.residual, 10)}；节点 {count(item.metrics?.nodes)}、边 {count(item.metrics?.edges)}；耗时 {num(item.metrics?.seconds, 3)} 秒。分数表示网络位置，不代表电影质量或用户喜好。</Text>
+        <Text type="secondary">迭代 {count(item.metrics?.iterations)} 轮 · 残差 {num(item.metrics?.residual, 10)} · {count(item.metrics?.nodes)} 节点 / {count(item.metrics?.edges)} 边 · {num(item.metrics?.seconds, 3)}s · 网络分数不代表电影质量或喜好</Text>
       </div>,
     };
   });
