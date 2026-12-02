@@ -166,9 +166,11 @@ export function GraphStatusResult({ results }: { results: any[] }) {
   }
   return <>
     <Title level={5}>知识图谱状态</Title>
+    {graph.reason && <Text type="warning" style={{ display: 'block', marginBottom: 8 }}>{graph.reason}</Text>}
     <Descriptions size="small" column={2} items={[
       { key: 'id', label: '图谱版本', children: graph.graph_id },
       { key: 'built', label: '构建时间', children: when(graph.built_at) },
+      { key: 'cfg', label: '投影参数', children: `高分 ≥ ${graph.config?.high_rating ?? 4} · 支撑 ≥ ${graph.config?.min_support ?? 5} · Top-${graph.config?.top_k ?? 20}` },
       { key: 'nodes', label: '实体', children: count(graph.counts?.nodes) },
       { key: 'edges', label: '关系', children: count(graph.counts?.edges) },
       { key: 'users', label: '用户 / 电影 / 类型', children: `${count(graph.counts?.users)} / ${count(graph.counts?.movies)} / ${count(graph.counts?.genres)}` },
@@ -177,7 +179,7 @@ export function GraphStatusResult({ results }: { results: any[] }) {
       { key: 'cluster', label: '画像聚类覆盖', children: pct(graph.coverage?.users_with_cluster) },
       { key: 't1', label: '训练截止 T1', children: graph.source?.T1 },
       { key: 'ok', label: '校验', children: graph.validation?.ok ? <Tag color="green">通过</Tag> : <Tag color="red">未通过</Tag> },
-      { key: 'match', label: '与当前选择一致', children: graph.matches_selection ? '是' : <Tag color="orange">否，请重建</Tag> },
+      { key: 'match', label: '与当前选择一致', children: graph.matches_selection ? '是' : <Tag color="orange">否，请切换或重建</Tag> },
     ]} />
     <Collapse ghost items={[{ key: 'checks', label: `校验项（${graph.validation?.checks?.length || 0}）`, children: <ul>{graph.validation?.checks?.map((item: any) => <li key={item.name}>{item.ok ? '✓' : '✗'} {item.name}：{item.detail}</li>)}</ul> }]} />
   </>;
@@ -256,7 +258,7 @@ export function RecommendationResult({ results, onInspectNode }: { results: any[
           <EvidenceItems key={`ev-${row.movie_id}`} items={row.evidence} onInspectNode={onInspectNode} />,
         ]), `recommend-${item.tool}`)}
         <Text type="secondary">
-          候选 {count(item.metrics?.candidate_movies)} 部；
+          候选 {count(item.metrics?.candidate_movies)} 部；最少共评 {count(item.params?.min_common ?? 3)} 次；
           {item.tool === 'recommend_uu' ? `相似邻居 ${count(item.metrics?.neighbors)} 个（上限 ${count(item.params?.k_neighbors ?? 50)}），最高相似度 ${num(item.metrics?.max_similarity, 3)}` : `每部候选取至多 ${count(item.params?.top_k_similar ?? 10)} 部相似电影加权`}。
           {val?.matched ? ` 验证 MAE ${num(val.mae, 3)} / 测试 MAE ${num(test?.mae, 3)}。` : ''}
           {' '}注：用户性别、年龄、职业、邮编由自愿填写且未经核验。

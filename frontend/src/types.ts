@@ -10,7 +10,7 @@ export type SessionMessage = {
   content?: string;
   answer?: Answer;
   created_at?: string;
-  selection?: { clean_task_id?: string; experiment_id?: string };
+  selection?: { clean_task_id?: string; experiment_id?: string; graph_id?: string };
 };
 
 export type Session = SessionSummary & { messages: SessionMessage[] };
@@ -35,16 +35,18 @@ export type Job = {
   stage?: string;
   error?: string;
   log_url?: string;
+  graph_id?: string;
   started_at?: number;
   thinking_steps?: ThinkingStep[];
   live_content?: string;
 };
 export type Bootstrap = {
-  versions: { clean: any[]; experiment: any[] };
-  selection: { clean_task_id?: string; experiment_id?: string };
+  versions: { clean: any[]; experiment: any[]; graph?: any[] };
+  selection: { clean_task_id?: string; experiment_id?: string; graph_id?: string };
   quality?: any;
   experiment?: any;
   model_ready?: boolean;
+  graph_ready?: boolean;
   deepseek_configured?: boolean;
   version_errors?: string[];
   graph?: any;

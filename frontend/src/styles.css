@@ -158,6 +158,9 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
 
 .workspace-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.graph-tuning-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0 10px; }
+.tuning-field { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+.tuning-field .ant-input-number { width: 100%; }
 .workspace-card .ant-btn-primary { color: #fff; background: var(--accent); border-color: var(--accent); }
 .workspace-card .ant-btn-primary:hover { color: #fff; background: #153f59; border-color: #153f59; }
 .graph-controls { margin-bottom: 10px; }

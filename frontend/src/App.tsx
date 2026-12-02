@@ -356,8 +356,14 @@ export default function App() {
   const expChipLabel = bootstrap?.experiment
     ? `实验 ${when(bootstrap.experiment.created_at).slice(0, 11)} · ${bootstrap.experiment.components}维${bootstrap.experiment.clusters?.kmeans ?? '?'}群`
     : '未选实验';
-  const graphAligned = Boolean(bootstrap?.graph?.available && bootstrap?.graph?.matches_selection);
-  const graphChipLabel = !bootstrap?.graph?.available ? '待建图谱' : graphAligned ? '图谱已对齐' : '图谱需重建';
+  const graphAligned = Boolean(bootstrap?.graph?.available && bootstrap?.graph?.ready);
+  const graphChipLabel = !bootstrap?.graph?.available
+    ? '待建图谱'
+    : bootstrap?.graph?.validation?.ok === false
+      ? '图谱校验失败'
+      : graphAligned
+        ? '图谱已对齐'
+        : '图谱需重建';
 
   const examplesContent = (
     <div className="examples-popover">
@@ -402,20 +408,21 @@ export default function App() {
             </Tooltip>
           </div>
         )}
-        {bootstrap?.graph?.available && (
+        {bootstrap?.graph?.available && bootstrap?.graph?.validation?.ok !== false && (
           <Button type="default" icon={<ApartmentOutlined />} onClick={() => openGraph()} className="analysis-button">浏览图谱</Button>
         )}
         <Button className="analysis-button" type="default" icon={<FolderOpenOutlined />} onClick={() => setWorkspaceOpen((value) => !value)} aria-expanded={workspaceOpen}>分析资料</Button>
       </Header>
-      {bootstrap && (bootstrap.version_errors?.length || !bootstrap.deepseek_configured || !bootstrap.graph?.available || (bootstrap.graph?.available && !bootstrap.graph?.matches_selection)) ? (
+      {bootstrap && (bootstrap.version_errors?.length || !bootstrap.deepseek_configured || !bootstrap.graph?.available || !bootstrap.graph?.ready) ? (
         <div className="setup-notice">
           {[
             ...(bootstrap.version_errors || []),
             !bootstrap.deepseek_configured ? '请配置 DeepSeek API 后再开始分析。' : '',
             !bootstrap.graph?.available ? '知识图谱尚未构建，推荐、图挖掘与链接分析需先构建图谱。' : '',
-            bootstrap.graph?.available && !bootstrap.graph?.matches_selection ? '当前知识图谱与所选清洗数据/实验不一致，请重建图谱。' : '',
+            bootstrap.graph?.available && bootstrap.graph?.validation?.ok === false ? '当前知识图谱校验未通过，推荐、图挖掘与链接分析已阻止运行。' : '',
+            bootstrap.graph?.available && !bootstrap.graph?.matches_selection ? '当前知识图谱与所选清洗数据/实验不一致，请切换或重建图谱。' : '',
           ].filter(Boolean).join(' ')}
-          {(!bootstrap.graph?.available || !bootstrap.graph?.matches_selection) && (
+          {(!bootstrap.graph?.available || !bootstrap.graph?.ready) && (
             <button type="button" className="notice-link" onClick={() => openWorkspace('graph')}>打开分析资料</button>
           )}
         </div>
@@ -464,7 +471,7 @@ export default function App() {
         disabled={Boolean(job) || busy}
       />
     </aside>
-    <GraphBrowser open={graphOpen} initialNode={graphNode} onClose={() => setGraphOpen(false)} />
+    <GraphBrowser open={graphOpen} initialNode={graphNode} graphId={bootstrap?.graph?.graph_id} onClose={() => setGraphOpen(false)} />
     <Drawer title="历史对话" placement="left" open={historyOpen} onClose={() => setHistoryOpen(false)} width={300}>{renderSessionList(sessions)}</Drawer>
   </div>;
 }

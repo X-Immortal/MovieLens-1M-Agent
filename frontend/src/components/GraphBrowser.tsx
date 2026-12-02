@@ -55,10 +55,11 @@ function splitNodeId(nodeId: string): { kind: 'user' | 'movie' | 'genre'; value:
 type Props = {
   open: boolean;
   initialNode?: string;
+  graphId?: string;
   onClose: () => void;
 };
 
-export default function GraphBrowser({ open, initialNode, onClose }: Props) {
+export default function GraphBrowser({ open, initialNode, graphId, onClose }: Props) {
   const initial = splitNodeId(initialNode || 'user:1');
   const [kind, setKind] = useState<'user' | 'movie' | 'genre'>(initial.kind);
   const [value, setValue] = useState(initial.value);
@@ -69,6 +70,8 @@ export default function GraphBrowser({ open, initialNode, onClose }: Props) {
   const [layoutMode, setLayoutMode] = useState<'force' | 'columns'>('force');
   const [limit, setLimit] = useState<number>(25);
   const limitRef = useRef<number>(25);
+  const graphIdRef = useRef<string | undefined>(graphId);
+  graphIdRef.current = graphId;
   const [fullscreen, setFullscreen] = useState(false);
   const [resetTick, setResetTick] = useState(0);
   const [canvasEl, setCanvasEl] = useState<HTMLDivElement | null>(null);
@@ -81,7 +84,9 @@ export default function GraphBrowser({ open, initialNode, onClose }: Props) {
     setError('');
     try {
       const effLimit = customLimit ?? limitRef.current;
-      const result = await get<any>(`/api/graph/neighbors?node=${encodeURIComponent(clean)}&limit=${effLimit}`);
+      const gid = graphIdRef.current;
+      const suffix = gid ? `&graph_id=${encodeURIComponent(gid)}` : '';
+      const result = await get<any>(`/api/graph/neighbors?node=${encodeURIComponent(clean)}&limit=${effLimit}${suffix}`);
       setData((prev: any) => {
         if (pushHistory && prev?.detail?.node && prev.detail.node !== result.detail?.node) {
           setHistory((stack) => [...stack.slice(-9), prev.detail.node]);
@@ -107,14 +112,14 @@ export default function GraphBrowser({ open, initialNode, onClose }: Props) {
 
   useEffect(() => {
     if (!open) return;
-    const target = initialNode || `${kind}:${value}` || 'user:1';
+    const target = initialNode || data?.detail?.node || `${kind}:${value}` || 'user:1';
     if (initialNode && initialNode !== data?.detail?.node) {
       setHistory([]);
       load(target, false);
-    } else if (!data) {
+    } else if (!data || (graphId && data?.graph?.graph_id !== graphId)) {
       load(target, false);
     }
-  }, [open, initialNode]);
+  }, [open, initialNode, graphId]);
 
   useEffect(() => {
     if (!open || !canvasEl || !data?.nodes?.length) return;
