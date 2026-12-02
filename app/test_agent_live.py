@@ -67,6 +67,17 @@ class LiveAgentTests(unittest.TestCase):
         self.assertEqual(set(metrics["tools"]), {"logistic_regression", "decision_tree"})
         self.assertTrue(all(call["arguments"]["mode"] == "metrics" for call in metrics["tool_calls"]))
 
+    def test_iteration3_recommendation_mining_and_link_analysis(self):
+        rec = self.ask("为 UserID 1 推荐 5 部电影，排除恐怖片")
+        self.assertEqual(rec["status"], "completed")
+        self.assertTrue({"recommend_uu", "recommend_ii"}.issubset(set(rec["tools"])))
+        mining = self.ask("发现电影社区，分成 8 个，比较两种算法")
+        self.assertEqual(mining["status"], "completed")
+        self.assertTrue({"mine_kmeans", "mine_hierarchical"}.issubset(set(mining["tools"])))
+        link = self.ask("列出 Comedy 主题最相关的 5 部电影")
+        self.assertEqual(link["status"], "completed")
+        self.assertIn("link_tspr", link["tools"])
+
 
 if __name__ == "__main__":
     unittest.main()
