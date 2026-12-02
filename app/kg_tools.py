@@ -586,6 +586,7 @@ def _community_payload(report: dict, directory: Path, graph: nx.Graph, communiti
                               for node in nodes],
                     "edges": [{"source": u, "target": v, "weight": round(float(w), 4)} for u, v, w in kept]}
     payload = {
+        "graph_id": report["graph_id"],
         "communities": rows, "modularity": round(modularity, 4),
         "community_count": len(communities), "largest_share": round(len(communities[order[0]]) / graph.number_of_nodes(), 4),
         "graph": {"nodes": graph.number_of_nodes(), "edges": graph.number_of_edges()},

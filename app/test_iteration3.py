@@ -190,6 +190,21 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(result["task"], "recommendation")
         self.assertEqual(len(result["items"]), 3)
 
+    def test_execute_mining_and_link_tools(self):
+        for tool_name, args, expected_task in (
+            ("mine_kmeans", {"clusters": 8, "focus_movie_id": 2571, "limit": 5}, "mining"),
+            ("mine_hierarchical", {"clusters": 8, "focus_movie_id": 2571, "limit": 5}, "mining"),
+            ("mine_louvain", {"limit": 5}, "mining"),
+            ("link_pagerank", {"limit": 5}, "link"),
+            ("link_random_walk", {"seed_movie_id": 2571, "limit": 5}, "link"),
+            ("link_tspr", {"topic": "Comedy", "limit": 5}, "link"),
+        ):
+            result = execute_tool(tool_name, args)
+            self.assertEqual(result["status"], "completed", tool_name)
+            self.assertEqual(result["task"], expected_task, tool_name)
+            self.assertIn("graph_id", result, tool_name)
+            self.assertIn("graph_basis", result, tool_name)
+
     def test_bad_arguments_rejected(self):
         with self.assertRaises(RegistryToolError):
             execute_tool("recommend_uu", {"user_id": -1})
