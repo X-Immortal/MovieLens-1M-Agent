@@ -72,8 +72,9 @@ function mountSubgraphChart(
     animation: expanded,
     tooltip: { formatter: (params: any) => params.dataType === 'edge' ? '' : `${params.data?.title || params.data?.name || ''}（点击查看图谱）` },
     series: [{
-      type: 'graph', layout: 'force', roam: true, draggable: true,
+      type: 'graph', layout: 'force', roam: true, roamTrigger: 'global', draggable: true,
       zoom: expanded ? 0.88 : 1,
+      scaleLimit: { min: 0.35, max: 4 },
       force: {
         initLayout: 'circular',
         repulsion: expanded ? 210 : 120,
@@ -103,7 +104,9 @@ function mountSubgraphChart(
       onInspectNode(`movie:${params.data.name}`);
     }
   });
-  const observer = new ResizeObserver(() => chart.resize());
+  const observer = new ResizeObserver(() => {
+    if (el.clientWidth > 0 && el.clientHeight > 0) chart.resize();
+  });
   observer.observe(el);
   return () => { observer.disconnect(); chart.dispose(); };
 }

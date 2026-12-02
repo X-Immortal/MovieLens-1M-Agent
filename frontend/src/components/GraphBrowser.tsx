@@ -178,8 +178,10 @@ export default function GraphBrowser({ open, initialNode, graphId, onClose }: Pr
         type: 'graph',
         layout: layoutMode === 'force' ? 'force' : 'none',
         roam: true,
+        roamTrigger: 'global',
         draggable: true,
         zoom: layoutMode === 'force' ? (height < 520 ? 0.86 : 0.94) : 1,
+        scaleLimit: { min: 0.4, max: 4 },
         categories,
         label: { show: true, position: 'right' },
         labelLayout: { hideOverlap: true },
@@ -215,7 +217,9 @@ export default function GraphBrowser({ open, initialNode, graphId, onClose }: Pr
     chart.on('click', (params: any) => {
       if (params.dataType === 'node' && params.data?.id) load(params.data.id);
     });
-    const observer = new ResizeObserver(() => chart.resize());
+    const observer = new ResizeObserver(() => {
+      if (canvasEl.clientWidth > 0 && canvasEl.clientHeight > 0) chart.resize();
+    });
     observer.observe(canvasEl);
     return () => {
       observer.disconnect();
