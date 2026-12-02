@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile
 from typing import Literal
 
 RUNTIME = Path(os.environ.get("RUNTIME_DIR", "/runtime"))
-VersionKind = Literal["clean", "experiment"]
+VersionKind = Literal["clean", "experiment", "graph"]
 
 
 class VersionError(ValueError):
@@ -23,6 +23,7 @@ class VersionError(ValueError):
 class Selection:
     clean_task_id: str | None = None
     experiment_id: str | None = None
+    graph_id: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -53,7 +54,7 @@ class VersionStore:
     def report_path(self, kind: VersionKind, identifier: str) -> Path:
         if not isinstance(identifier, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", identifier):
             raise VersionError("版本编号无效。")
-        folder = "datasets" if kind == "clean" else "experiments"
+        folder = {"clean": "datasets", "experiment": "experiments", "graph": "graphs"}[kind]
         return self.artifact_path(str(self.root / folder / identifier / "report.json"))
 
     def artifact_path(self, value: str) -> Path:
@@ -83,7 +84,7 @@ class VersionStore:
             report = read_json(path)
         except (OSError, ValueError) as exc:
             raise VersionError("版本报告缺失或无法读取，请选择其他版本。") from exc
-        field = "task_id" if kind == "clean" else "experiment_id"
+        field = {"clean": "task_id", "experiment": "experiment_id", "graph": "graph_id"}[kind]
         if report.get("status") != "completed" or report.get(field) != identifier:
             raise VersionError("所选版本尚未完成或报告编号不一致。")
         return report, path.parent
@@ -129,6 +130,30 @@ class VersionStore:
             raise VersionError("实验报告缺少训练来源或模型文件信息。") from exc
         return report, directory
 
+    def graph(self, graph_id: str | None = None) -> tuple[dict, Path]:
+        graph_id = graph_id if graph_id is not None else self.selection().graph_id
+        if graph_id is None:
+            raise VersionError("尚未构建或选择知识图谱，请先在“分析资料”中构建图谱。")
+        report, directory = self._report("graph", graph_id)
+        try:
+            source = report["source"]
+            clean = self.clean(source["clean_task_id"])
+            experiment, _ = self.experiment(source["experiment_id"])
+            if (experiment["source_task_id"] != clean["task_id"]
+                    or source["cleaned_data_version"] != clean["cleaned_data_version"]
+                    or source["T1_epoch"] != clean["boundaries"]["T1_epoch"]
+                    or source["T2"] != clean["boundaries"]["T2"]):
+                raise VersionError("知识图谱与其来源清洗数据、实验或时间边界不一致。")
+            for name in ("users.csv", "movies.csv", "genres.csv", "ratings.csv", "movie_genres.csv", "similar.csv"):
+                path = directory / name
+                if not path.resolve().is_relative_to(directory.resolve()) or not path.is_file():
+                    raise VersionError("知识图谱文件不完整，请重新构建或选择其他图谱。")
+            if not report.get("validation", {}).get("ok", False):
+                raise VersionError("知识图谱校验未通过，不能运行推荐、图挖掘与链接分析。")
+        except KeyError as exc:
+            raise VersionError("知识图谱报告缺少来源、校验或文件信息。") from exc
+        return report, directory
+
     def choose(self, kind: VersionKind, identifier: str) -> Selection:
         self.report_path(kind, identifier)
         if kind == "clean":
@@ -137,8 +162,11 @@ class VersionStore:
         elif kind == "experiment":
             self.experiment(identifier)
             field = "experiment_id"
+        elif kind == "graph":
+            self.graph(identifier)
+            field = "graph_id"
         else:
-            raise VersionError("请选择清洗数据或分析实验。")
+            raise VersionError("请选择清洗数据、分析实验或知识图谱。")
         with self._locked():
             selection = replace(self.selection(), **{field: identifier})
             write_json(self.root / "state" / "selection.json", selection.to_dict())
@@ -147,8 +175,8 @@ class VersionStore:
     def publish(self, kind: VersionKind, report: dict) -> None:
         """Register a completed run; select it only if that kind has no selection."""
         if report.get("status") != "completed":
-            raise VersionError("只能登记已完成的清洗或实验。")
-        field = "task_id" if kind == "clean" else "experiment_id"
+            raise VersionError("只能登记已完成的清洗、实验或图谱。")
+        field = {"clean": "task_id", "experiment": "experiment_id", "graph": "graph_id"}[kind]
         identifier = report[field]
         with self._locked():
             selection = self.selection()
@@ -159,13 +187,15 @@ class VersionStore:
             if kind == "clean":
                 if selection.clean_task_id is None:
                     selection = replace(selection, clean_task_id=identifier)
-            else:
+            elif kind == "experiment":
                 if selection.experiment_id is None:
                     selection = replace(selection, experiment_id=identifier)
+            elif selection.graph_id is None and report.get("validation", {}).get("ok", False):
+                selection = replace(selection, graph_id=identifier)
             write_json(self.root / "state" / "selection.json", selection.to_dict())
 
     def reports(self, kind: VersionKind) -> list[dict]:
-        folder = "datasets" if kind == "clean" else "experiments"
+        folder = {"clean": "datasets", "experiment": "experiments", "graph": "graphs"}[kind]
         reports = []
         for path in sorted((self.root / folder).glob("*/report.json"), reverse=True):
             try:

@@ -18,8 +18,8 @@ from versions import STORE, Selection
 SYSTEM_PROMPT = """你是 MovieLens 1M 数据分析助手，使用工具完成用户的自然语言分析请求。
 根据当前问题和会话上下文自主选择工具、参数及调用顺序，可以组合分类、聚类、降维、知识图谱、推荐、图挖掘和链接分析工具。
 分类的高分定义是 Rating >= 4。用户未指定算法时，对该类任务调用两种算法进行对照；指定算法时尊重其选择。
-涉及推荐、图挖掘或链接分析时，先调用 graph_status 确认图谱版本、校验状态，并核对它与当前清洗数据和实验一致；图谱缺失或不一致时说明原因并停止，不得用示例数据代替。
-推荐：未指定算法时同时调用 recommend_uu 与 recommend_ii；必须引用返回的邻居评分或相似电影证据，不能只给片名。用户给出的推荐数量、类型排除等条件必须写入 limit、exclude_genres 参数，不能只在回答里复述。
+涉及推荐、图挖掘或链接分析时，先调用 graph_status 确认图谱版本、校验状态，并核对它与当前清洗数据和实验一致；图谱缺失、校验未通过或不一致时说明原因并停止，不得用示例数据代替。
+推荐：未指定算法时同时调用 recommend_uu 与 recommend_ii；必须引用返回的邻居评分或相似电影证据，不能只给片名。用户给出的推荐数量、类型排除、邻居上限、最少共同评分数等条件必须写入 limit、exclude_genres、k_neighbors、top_k_similar、min_common 参数，不能只在回答里复述。
 图挖掘：未指定算法时同时调用 mine_kmeans 与 mine_hierarchical（用户要求模块度最大化时改用 mine_louvain）；说明社区数量、模块度或轮廓系数、代表电影与子图范围。
 链接分析：未指定算法时同时调用 link_pagerank 与 link_random_walk；用户给出类型主题时用 link_tspr。说明分数表示网络位置，不代表电影质量或用户喜好，并报告收敛与耗时。
 预测需要 UserID 和 MovieID。缺少编号时先询问，不能猜编号或改成查看指标；只问模型表现时使用 metrics。
@@ -228,9 +228,9 @@ class MovieLensAgent:
                 if on_event:
                     on_event({"type": "round_start", "round": round_no})
                 version_prompt = ("\n本次请求所选版本：" + json.dumps(selection.to_dict(), ensure_ascii=False) +
-                                  "。算法查询使用 experiment_id 及其训练数据，质量查询使用 clean_task_id。"
+                                  "。算法查询使用 experiment_id 及其训练数据，质量查询使用 clean_task_id，图谱及上层任务使用 graph_id。"
                                   "历史结果可能属于其他版本；回答当前版本的数值时，必须取得该版本的工具结果。"
-                                  "用户可在分析资料中手动切换版本；训练和清洗完成后保留已有选择。")
+                                  "用户可在分析资料中手动切换版本；训练、清洗和图谱构建完成后保留已有选择。")
                 last_user = max((idx for idx, item in enumerate(history) if item.get("role") == "user"), default=0)
                 outbound = [
                     {k: v for k, v in item.items() if k != "reasoning_content"} if idx < last_user else item

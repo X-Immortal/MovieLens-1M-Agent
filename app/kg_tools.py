@@ -21,30 +21,29 @@ from sklearn.decomposition import TruncatedSVD
 from sklearn.metrics import silhouette_score
 from sklearn.preprocessing import normalize
 
-from kg import GraphError, _clean_frames, active_graph, graph_summary
-from versions import STORE, read_json, write_json
+from kg import GraphError, _clean_frames, graph_summary
+from versions import STORE, Selection, VersionError, read_json, write_json
 
 
 class ToolError(ValueError):
     pass
 
 
-def _context() -> tuple[dict, Path]:
+def _context(selection: Selection | None = None) -> tuple[dict, Path]:
+    active = selection or STORE.selection()
     try:
-        current = active_graph()
-    except GraphError as exc:
+        report, directory = STORE.graph(active.graph_id)
+    except VersionError as exc:
         raise ToolError(str(exc)) from exc
-    if current is None:
-        raise ToolError("知识图谱尚未构建，请先在“分析资料”中构建图谱。")
-    report, directory = current
-    selection = STORE.selection()
+    if not report.get("validation", {}).get("ok", False):
+        raise ToolError("当前知识图谱校验未通过，不能运行推荐、图挖掘与链接分析。")
     source = report["source"]
-    if source["clean_task_id"] != selection.clean_task_id or source["experiment_id"] != selection.experiment_id:
-        raise ToolError("当前知识图谱与所选清洗数据或分析实验不一致，请重新构建图谱。")
+    if source["clean_task_id"] != active.clean_task_id or source["experiment_id"] != active.experiment_id:
+        raise ToolError("当前知识图谱与所选清洗数据或分析实验不一致，请切换或重新构建图谱。")
     return report, directory
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=6)
 def _data(graph_id: str, directory: str) -> dict:
     folder = Path(directory)
     users = pd.read_csv(folder / "users.csv")
@@ -169,7 +168,8 @@ def _iicf_co_and_diff(sparse_pack: dict, rated_ids: list[int], cand_indices: np.
     return co, diff
 
 
-def _eval_split(data: dict, split_df: pd.DataFrame) -> dict[str, dict]:
+def _eval_split(data: dict, split_df: pd.DataFrame, *, k_neighbors: int = 50,
+                top_k_similar: int = 10, min_common: int = 3) -> dict[str, dict]:
     sparse_pack = data["sparse"]
     if sparse_pack is None or split_df.empty:
         return {}
@@ -182,7 +182,7 @@ def _eval_split(data: dict, split_df: pd.DataFrame) -> dict[str, dict]:
     r_lvl_t = sparse_pack["r_lvl_T"]
 
     eval_uids = sorted({int(uid) for uid in split_df.UserID
-                        if int(uid) in u_pos and len(user_items.get(int(uid), {})) >= 3})
+                        if int(uid) in u_pos and len(user_items.get(int(uid), {})) >= min_common})
     if not eval_uids:
         return {}
     eval_u_pos = {uid: idx for idx, uid in enumerate(eval_uids)}
@@ -228,11 +228,11 @@ def _eval_split(data: dict, split_df: pd.DataFrame) -> dict[str, dict]:
 
         co_u = co_u_all[row_u].copy()
         co_u[u_idx] = 0
-        valid_u = np.where(co_u >= 3)[0]
+        valid_u = np.where(co_u >= min_common)[0]
         if len(valid_u):
             sims = 1.0 / (1.0 + diff_u_all[row_u, valid_u] / co_u[valid_u])
             nbrs = sorted(zip(sims.tolist(), user_ids_arr[valid_u].tolist()),
-                          key=lambda pair: (-pair[0], pair[1]))[:50]
+                          key=lambda pair: (-pair[0], pair[1]))[:k_neighbors]
             for mid, actual in target_pairs:
                 num, den = 0.0, 0.0
                 for weight, other in nbrs:
@@ -256,12 +256,12 @@ def _eval_split(data: dict, split_df: pd.DataFrame) -> dict[str, dict]:
             for mid in cand_mids:
                 t_loc = target_local[mid]
                 co_row = co_i_all[t_loc, rated_cols]
-                valid_cols = np.where(co_row >= 3)[0]
+                valid_cols = np.where(co_row >= min_common)[0]
                 if not len(valid_cols):
                     continue
                 sims = 1.0 / (1.0 + diff_i_all[t_loc, rated_cols[valid_cols]] / co_row[valid_cols])
                 order = sorted(zip(sims.tolist(), rated_arr[valid_cols].tolist(), rated_scores[valid_cols].tolist()),
-                               key=lambda item: (-item[0], item[1]))[:10]
+                               key=lambda item: (-item[0], item[1]))[:top_k_similar]
                 w_sum = sum(item[0] for item in order)
                 if w_sum > 0:
                     ii_preds[mid] = sum(item[0] * item[2] for item in order) / w_sum
@@ -295,9 +295,12 @@ def _eval_split(data: dict, split_df: pd.DataFrame) -> dict[str, dict]:
     }
 
 
-@lru_cache(maxsize=2)
-def _recommendation_eval(graph_id: str, directory: str) -> dict:
-    cache_file = Path(directory) / "recommendation_eval.json"
+@lru_cache(maxsize=8)
+def _recommendation_eval(graph_id: str, directory: str, k_neighbors: int = 50,
+                         top_k_similar: int = 10, min_common: int = 3) -> dict:
+    filename = ("recommendation_eval.json" if (k_neighbors, top_k_similar, min_common) == (50, 10, 3)
+                else f"recommendation_eval_k{k_neighbors}_t{top_k_similar}_m{min_common}.json")
+    cache_file = Path(directory) / filename
     if cache_file.is_file():
         try:
             return read_json(cache_file)
@@ -314,8 +317,8 @@ def _recommendation_eval(graph_id: str, directory: str) -> dict:
     data = _data(graph_id, directory)
     val_df = all_ratings[(all_ratings.Timestamp > t1) & (all_ratings.Timestamp <= t2)]
     test_df = all_ratings[all_ratings.Timestamp > t2]
-    val_metrics = _eval_split(data, val_df)
-    test_metrics = _eval_split(data, test_df)
+    val_metrics = _eval_split(data, val_df, k_neighbors=k_neighbors, top_k_similar=top_k_similar, min_common=min_common)
+    test_metrics = _eval_split(data, test_df, k_neighbors=k_neighbors, top_k_similar=top_k_similar, min_common=min_common)
     summary = {
         "uucf": {"validation": val_metrics.get("uucf", {}), "test": test_metrics.get("uucf", {})},
         "iicf": {"validation": val_metrics.get("iicf", {}), "test": test_metrics.get("iicf", {})},
@@ -327,7 +330,8 @@ def _recommendation_eval(graph_id: str, directory: str) -> dict:
     return summary
 
 
-def _recommend_uucf(report: dict, directory: Path, user_id: int, limit: int, excluded: set[str]) -> dict:
+def _recommend_uucf(report: dict, directory: Path, user_id: int, limit: int, excluded: set[str],
+                    *, k_neighbors: int = 50, min_common: int = 3) -> dict:
     data = _data(report["graph_id"], str(directory))
     if user_id not in data["known_users"]:
         raise ToolError(f"未知 UserID：{user_id}。")
@@ -335,8 +339,8 @@ def _recommend_uucf(report: dict, directory: Path, user_id: int, limit: int, exc
     if user_id not in user_items:
         raise ToolError(f"用户 {user_id} 在训练期没有评分记录，历史不足，无法推荐。")
     items = user_items[user_id]
-    if len(items) < 3:
-        raise ToolError(f"用户 {user_id} 训练期只有 {len(items)} 条评分，历史不足，无法推荐。")
+    if len(items) < min_common:
+        raise ToolError(f"用户 {user_id} 训练期只有 {len(items)} 条评分，历史不足（需要至少 {min_common} 条），无法推荐。")
     item_raters = data["item_raters"]
     overlap: dict[int, int] = defaultdict(int)
     difference: dict[int, float] = defaultdict(float)
@@ -347,10 +351,10 @@ def _recommend_uucf(report: dict, directory: Path, user_id: int, limit: int, exc
             overlap[other] += 1
             difference[other] += abs(rating - other_rating)
     similarity = {other: 1.0 / (1.0 + difference[other] / overlap[other])
-                  for other in overlap if overlap[other] >= 3}
+                  for other in overlap if overlap[other] >= min_common}
     if not similarity:
-        raise ToolError("没有共同评分不少于 3 条的相似用户，无法进行 UUCF 推荐。")
-    neighbors = sorted(similarity.items(), key=lambda pair: (-pair[1], pair[0]))[:50]
+        raise ToolError(f"没有共同评分不少于 {min_common} 条的相似用户，无法进行 UUCF 推荐。")
+    neighbors = sorted(similarity.items(), key=lambda pair: (-pair[1], pair[0]))[:k_neighbors]
 
     scores_sum: dict[int, float] = defaultdict(float)
     weight_sum: dict[int, float] = defaultdict(float)
@@ -399,7 +403,8 @@ def _recommend_uucf(report: dict, directory: Path, user_id: int, limit: int, exc
                           "genres": table[movie]["genres"], "score": round(score, 4),
                           "neighbors_with_rating": sum(1 for other, _ in neighbors if movie in user_items[other]),
                           "evidence": evidence})
-    offline = _recommendation_eval(report["graph_id"], str(directory)).get("uucf", {})
+    offline = _recommendation_eval(report["graph_id"], str(directory),
+                                   k_neighbors=k_neighbors, min_common=min_common).get("uucf", {})
     return {"user_id": user_id, "items": items_out,
             "metrics": {"neighbors": len(neighbors), "max_similarity": round(neighbors[0][1], 4),
                         "mean_similarity": round(float(np.mean([s for _, s in neighbors])), 4),
@@ -407,7 +412,8 @@ def _recommend_uucf(report: dict, directory: Path, user_id: int, limit: int, exc
                         **({"evaluation": offline} if offline else {})}}
 
 
-def _recommend_iicf(report: dict, directory: Path, user_id: int, limit: int, excluded: set[str]) -> dict:
+def _recommend_iicf(report: dict, directory: Path, user_id: int, limit: int, excluded: set[str],
+                    *, top_k_similar: int = 10, min_common: int = 3) -> dict:
     data = _data(report["graph_id"], str(directory))
     if user_id not in data["known_users"]:
         raise ToolError(f"未知 UserID：{user_id}。")
@@ -415,8 +421,8 @@ def _recommend_iicf(report: dict, directory: Path, user_id: int, limit: int, exc
     if user_id not in user_items:
         raise ToolError(f"用户 {user_id} 在训练期没有评分记录，历史不足，无法推荐。")
     items = user_items[user_id]
-    if len(items) < 3:
-        raise ToolError(f"用户 {user_id} 训练期只有 {len(items)} 条评分，历史不足，无法推荐。")
+    if len(items) < min_common:
+        raise ToolError(f"用户 {user_id} 训练期只有 {len(items)} 条评分，历史不足（需要至少 {min_common} 条），无法推荐。")
     seen = set(items)
     per_movie: dict[int, list[tuple[float, int, float, int]]] = defaultdict(list)
     sparse_pack = data["sparse"]
@@ -430,7 +436,7 @@ def _recommend_iicf(report: dict, directory: Path, user_id: int, limit: int, exc
             rated_arr = np.array(rated_ids, dtype=np.int64)
             rated_scores = np.array([items[mid] for mid in rated_ids], dtype=np.float64)
             for row_idx, cand_col in enumerate(unseen_indices):
-                valid = np.where(co[row_idx] >= 3)[0]
+                valid = np.where(co[row_idx] >= min_common)[0]
                 if not len(valid):
                     continue
                 movie = int(movie_ids[cand_col])
@@ -454,7 +460,7 @@ def _recommend_iicf(report: dict, directory: Path, user_id: int, limit: int, exc
                     counts[key] += 1
                     differences[key] += abs(movie_rating - other_rating)
         for (movie, rated), count in counts.items():
-            if count >= 3:
+            if count >= min_common:
                 similarity = 1.0 / (1.0 + differences[(movie, rated)] / count)
                 per_movie[movie].append((similarity, rated, items[rated], count))
     genres = _genre_index(data["movie_genres"])
@@ -463,7 +469,7 @@ def _recommend_iicf(report: dict, directory: Path, user_id: int, limit: int, exc
         if _excluded(movie, genres, excluded):
             continue
         pairs.sort(key=lambda row: (-row[0], row[1]))
-        top = pairs[:10]
+        top = pairs[:top_k_similar]
         weight = sum(pair[0] for pair in top)
         score = sum(pair[0] * pair[2] for pair in top) / weight
         scored.append((score, movie, top))
@@ -499,7 +505,8 @@ def _recommend_iicf(report: dict, directory: Path, user_id: int, limit: int, exc
             "genres": table[movie]["genres"], "score": round(float(score), 4),
             "neighbors": len(top), "evidence": evidence,
         })
-    offline = _recommendation_eval(report["graph_id"], str(directory)).get("iicf", {})
+    offline = _recommendation_eval(report["graph_id"], str(directory),
+                                   top_k_similar=top_k_similar, min_common=min_common).get("iicf", {})
     return {"user_id": user_id, "items": items_out,
             "metrics": {"similar_movies": int(np.mean([len(v) for v in per_movie.values()])),
                         "candidate_movies": len(scored),
@@ -536,8 +543,13 @@ def _community_payload(report: dict, directory: Path, graph: nx.Graph, communiti
             cuts[b] += float(weight)
     total_volume = sum(volumes) or 1.0
     order = sorted(range(len(communities)), key=lambda index: -len(communities[index]))
+    focus = (extra or {}).get("focus_movie_id")
+    focus_comm = next((index for index, members in enumerate(communities) if focus in members), None) if focus is not None else None
+    selected_order = list(order[:limit])
+    if focus_comm is not None and focus_comm not in selected_order:
+        selected_order = [*selected_order[: max(0, limit - 1)], focus_comm]
     rows = []
-    for community_id in order[:limit]:
+    for community_id in selected_order:
         members = communities[community_id]
         sub = graph.subgraph(members)
         internal = sorted(sub.degree(weight="weight"), key=lambda pair: -pair[1])[:8]
@@ -554,15 +566,21 @@ def _community_payload(report: dict, directory: Path, graph: nx.Graph, communiti
             "internal_edges": sub.number_of_edges(),
             "conductance": round(cuts[community_id] / denominator, 4) if denominator > 0 else 0.0,
         })
-    focus = (extra or {}).get("focus_movie_id")
     subgraph = {"nodes": [], "edges": []}
     if rows:
         chosen = [row["community"] for row in rows[:3]]
+        if focus_comm is not None and focus_comm not in chosen:
+            chosen = [*chosen[:2], focus_comm]
         members = set(movie for community_id in chosen for movie in communities[community_id])
         edges = [(u, v, graph[u][v]["weight"]) for u, v in graph.edges() if u in members and v in members]
         edges.sort(key=lambda row: -row[2])
-        kept = edges[:80]
-        nodes = sorted({node for edge in kept for node in edge[:2]})
+        if focus is not None and focus in members:
+            focus_edges = [edge for edge in edges if edge[0] == focus or edge[1] == focus]
+            other_edges = [edge for edge in edges if edge[0] != focus and edge[1] != focus]
+            kept = (focus_edges[:20] + other_edges)[:80]
+        else:
+            kept = edges[:80]
+        nodes = sorted({node for edge in kept for node in edge[:2]} | ({focus} if focus in members else set()))
         subgraph = {"nodes": [{"id": node, "title": table[node]["title"],
                                "community": next((row["community"] for row in rows if node in communities[row["community"]]), -1)}
                               for node in nodes],
@@ -756,9 +774,16 @@ def _random_walk(report: dict, directory: Path, limit: int, damping: float,
                         "nodes": n, "edges": int(matrix.nnz // 2), "seconds": round(time.time() - started, 3)}}
 
 
-def graph_neighbors(node_id: str, limit: int = 60) -> dict:
+def graph_neighbors(node_id: str, limit: int = 60, *, graph_id: str | None = None,
+                    selection: Selection | None = None) -> dict:
     """以某个实体为中心返回可视化子图与实体详情。"""
-    report, directory = _context()
+    if graph_id is not None:
+        try:
+            report, directory = STORE.graph(graph_id)
+        except VersionError as exc:
+            raise ToolError(str(exc)) from exc
+    else:
+        report, directory = _context(selection)
     data = _data(report["graph_id"], str(directory))
     table = _movie_table(data["movies"])
     genres = _genre_index(data["movie_genres"])
@@ -853,45 +878,79 @@ def graph_neighbors(node_id: str, limit: int = 60) -> dict:
             edges.append({"from": f"movie:{movie}", "to": f"genre:{genre_name}", "relation": "BELONGS_TO"})
     else:
         raise ToolError(f"无法定位节点 {node_id}。示例：user:1、movie:2571、genre:Comedy。")
-    return {"detail": detail, "nodes": list(nodes.values())[:limit + 4], "edges": edges,
+    kept_nodes = list(nodes.values())[:limit + 4]
+    kept_ids = {item["id"] for item in kept_nodes}
+    kept_edges = [edge for edge in edges if edge["from"] in kept_ids and edge["to"] in kept_ids]
+    return {"detail": detail, "nodes": kept_nodes, "edges": kept_edges,
             "graph": {"graph_id": report["graph_id"], "T1": report["source"]["T1"],
-                      "nodes": len(nodes), "relations": len(edges)}}
+                      "nodes": len(kept_nodes), "relations": len(kept_edges)}}
 
 
-def graph_status() -> dict:
-    current = active_graph()
-    selection = STORE.selection()
-    if current is None:
-        return {"available": False, "reason": "尚未构建知识图谱。",
-                "expected": {"clean_task_id": selection.clean_task_id, "experiment_id": selection.experiment_id}}
-    report, _ = current
+def graph_status(selection: Selection | None = None) -> dict:
+    active = selection or STORE.selection()
+    if active.graph_id is None:
+        return {"available": False, "ready": False, "reason": "尚未构建或选择知识图谱。",
+                "expected": active.to_dict()}
+    try:
+        report, _ = STORE._report("graph", active.graph_id)
+    except VersionError as exc:
+        return {"available": False, "ready": False, "graph_id": active.graph_id,
+                "reason": str(exc), "expected": active.to_dict()}
+    source = report.get("source", {})
+    matches_selection = (
+        source.get("clean_task_id") == active.clean_task_id
+        and source.get("experiment_id") == active.experiment_id
+    )
+    validation_ok = bool(report.get("validation", {}).get("ok", False))
+    try:
+        STORE.graph(active.graph_id)
+        files_ok = True
+        graph_error = None
+    except VersionError as exc:
+        files_ok = False
+        graph_error = str(exc)
+    ready = bool(matches_selection and validation_ok and files_ok)
+    reason = None
+    if not validation_ok:
+        reason = "当前知识图谱校验未通过，不能运行推荐、图挖掘与链接分析。"
+    elif not files_ok:
+        reason = graph_error
+    elif not matches_selection:
+        reason = "当前知识图谱与所选清洗数据或分析实验不一致，请切换或重新构建图谱。"
     status = graph_summary(report)
     status.update({
         "available": True,
-        "matches_selection": report["source"]["clean_task_id"] == selection.clean_task_id
-                             and report["source"]["experiment_id"] == selection.experiment_id,
+        "ready": ready,
+        "matches_selection": matches_selection,
+        **({"reason": reason} if reason else {}),
     })
     return status
 
 
-def recommend_uu(user_id: int, limit: int = 10, exclude_genres: list[str] | None = None) -> dict:
-    report, directory = _context()
+def recommend_uu(user_id: int, limit: int = 10, exclude_genres: list[str] | None = None,
+                 *, k_neighbors: int = 50, min_common: int = 3,
+                 selection: Selection | None = None) -> dict:
+    report, directory = _context(selection)
     available = set(_data(report["graph_id"], str(directory))["movie_genres"].Genre.astype(str))
     excluded = _resolve_genres(available, exclude_genres)
-    payload = _recommend_uucf(report, directory, user_id, limit, excluded)
+    payload = _recommend_uucf(report, directory, user_id, limit, excluded,
+                              k_neighbors=k_neighbors, min_common=min_common)
     payload.update(graph_id=report["graph_id"], algorithm="uucf")
-    payload["params"] = {"k_neighbors": 50, "similarity": "1/(1+MAD)", "min_common": 3,
+    payload["params"] = {"k_neighbors": k_neighbors, "similarity": "1/(1+MAD)", "min_common": min_common,
                          "limit": limit, "exclude_genres": sorted(excluded)}
     return payload
 
 
-def recommend_ii(user_id: int, limit: int = 10, exclude_genres: list[str] | None = None) -> dict:
-    report, directory = _context()
+def recommend_ii(user_id: int, limit: int = 10, exclude_genres: list[str] | None = None,
+                 *, top_k_similar: int = 10, min_common: int = 3,
+                 selection: Selection | None = None) -> dict:
+    report, directory = _context(selection)
     available = set(_data(report["graph_id"], str(directory))["movie_genres"].Genre.astype(str))
     excluded = _resolve_genres(available, exclude_genres)
-    payload = _recommend_iicf(report, directory, user_id, limit, excluded)
+    payload = _recommend_iicf(report, directory, user_id, limit, excluded,
+                              top_k_similar=top_k_similar, min_common=min_common)
     payload.update(graph_id=report["graph_id"], algorithm="iicf")
-    payload["params"] = {"top_k_similar": 10, "similarity": "1/(1+MAD)", "min_common": 3,
+    payload["params"] = {"top_k_similar": top_k_similar, "similarity": "1/(1+MAD)", "min_common": min_common,
                          "limit": limit, "exclude_genres": sorted(excluded)}
     return payload
 
@@ -907,6 +966,10 @@ TOOL_DEFINITIONS = [
             "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 10},
             "exclude_genres": {"type": "array", "items": {"type": "string"}, "maxItems": 5,
                                "description": "排除这些类型的电影。"},
+            "k_neighbors": {"type": "integer", "minimum": 5, "maximum": 200, "default": 50,
+                            "description": "可选：相似用户邻居上限，默认 50。"},
+            "min_common": {"type": "integer", "minimum": 1, "maximum": 20, "default": 3,
+                           "description": "可选：计算用户相似度的最少共同评分电影数，默认 3。"},
         }, "required": ["user_id"], "additionalProperties": False}}},
     {"type": "function", "function": {
         "name": "recommend_ii", "description": "基于知识图谱的 Item-Item 协同过滤推荐。返回电影、预测分、目标用户看过的相似电影证据与图谱版本。",
@@ -915,6 +978,10 @@ TOOL_DEFINITIONS = [
             "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 10},
             "exclude_genres": {"type": "array", "items": {"type": "string"}, "maxItems": 5,
                                "description": "排除这些类型的电影。"},
+            "top_k_similar": {"type": "integer", "minimum": 1, "maximum": 100, "default": 10,
+                              "description": "可选：每部候选电影加权的相似已评电影上限，默认 10。"},
+            "min_common": {"type": "integer", "minimum": 1, "maximum": 20, "default": 3,
+                           "description": "可选：计算电影相似度的最少共同评分用户数，默认 3。"},
         }, "required": ["user_id"], "additionalProperties": False}}},
     {"type": "function", "function": {
         "name": "mine_louvain", "description": "在电影图投影上用模块度最大化（Louvain）发现社区，返回社区摘要、代表电影、模块度与代表性子图。",
@@ -967,7 +1034,7 @@ VALIDATORS = {item["function"]["name"]: Draft202012Validator(item["function"]["p
               for item in TOOL_DEFINITIONS}
 
 
-def execute_kg_tool(name: str, arguments: dict) -> dict:
+def execute_kg_tool(name: str, arguments: dict, *, selection: Selection | None = None) -> dict:
     if name not in VALIDATORS:
         raise ToolError(f"未登记工具：{name}。")
     try:
@@ -978,37 +1045,47 @@ def execute_kg_tool(name: str, arguments: dict) -> dict:
         raise ToolError(f"{name} 的 {field} 无效：{exc.message}") from exc
     try:
         if name == "graph_status":
-            return graph_status()
+            return graph_status(selection)
         if name == "recommend_uu":
-            return recommend_uu(arguments["user_id"], arguments.get("limit", 10), arguments.get("exclude_genres"))
+            return recommend_uu(
+                arguments["user_id"], arguments.get("limit", 10), arguments.get("exclude_genres"),
+                k_neighbors=int(arguments.get("k_neighbors", 50)),
+                min_common=int(arguments.get("min_common", 3)),
+                selection=selection,
+            )
         if name == "recommend_ii":
-            return recommend_ii(arguments["user_id"], arguments.get("limit", 10), arguments.get("exclude_genres"))
+            return recommend_ii(
+                arguments["user_id"], arguments.get("limit", 10), arguments.get("exclude_genres"),
+                top_k_similar=int(arguments.get("top_k_similar", 10)),
+                min_common=int(arguments.get("min_common", 3)),
+                selection=selection,
+            )
         if name == "mine_louvain":
-            report, directory = _context()
+            report, directory = _context(selection)
             return _mine_louvain(report, directory, arguments.get("limit", 10),
                                  float(arguments.get("resolution", 1.0)), arguments.get("focus_movie_id"))
         if name == "mine_kmeans":
-            report, directory = _context()
+            report, directory = _context(selection)
             return _mine_kmeans(report, directory, arguments.get("limit", 10),
                                 int(arguments.get("clusters", 8)), arguments.get("focus_movie_id"))
         if name == "mine_hierarchical":
-            report, directory = _context()
+            report, directory = _context(selection)
             return _mine_hierarchical(report, directory, arguments.get("limit", 10),
                                       int(arguments.get("clusters", 8)), arguments.get("focus_movie_id"))
         if name == "link_pagerank":
-            report, directory = _context()
+            report, directory = _context(selection)
             payload = _pagerank(report, directory, arguments.get("limit", 10),
                                 float(arguments.get("damping", 0.85)), None)
             payload["graph_id"] = report["graph_id"]
             return payload
         if name == "link_random_walk":
-            report, directory = _context()
+            report, directory = _context(selection)
             payload = _random_walk(report, directory, arguments.get("limit", 10),
                                    float(arguments.get("damping", 0.85)), arguments.get("seed_movie_id"))
             payload["graph_id"] = report["graph_id"]
             return payload
         if name == "link_tspr":
-            report, directory = _context()
+            report, directory = _context(selection)
             payload = _pagerank(report, directory, arguments.get("limit", 10),
                                 float(arguments.get("damping", 0.85)), arguments["topic"])
             payload["graph_id"] = report["graph_id"]

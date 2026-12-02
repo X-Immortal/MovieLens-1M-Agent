@@ -70,6 +70,33 @@ def experiment_fixture(store, identifier, source, score=0.75):
     return report
 
 
+def graph_fixture(store, identifier, clean, exp, *, validation_ok=True, min_support=5):
+    folder = store.report_path("graph", identifier).parent
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ("users.csv", "movies.csv", "genres.csv", "ratings.csv", "movie_genres.csv", "similar.csv"):
+        (folder / name).write_text("col\n1\n", encoding="utf-8")
+    report = {
+        "status": "completed",
+        "graph_id": identifier,
+        "built_at": "2026-12-02T00:00:00Z",
+        "source": {
+            "clean_task_id": clean["task_id"],
+            "cleaned_data_version": clean["cleaned_data_version"],
+            "rule_version": clean["rule_version"],
+            "experiment_id": exp["experiment_id"],
+            "T1": clean["boundaries"]["T1"],
+            "T1_epoch": clean["boundaries"]["T1_epoch"],
+            "T2": clean["boundaries"]["T2"],
+        },
+        "config": {"high_rating": 4, "min_support": min_support, "top_k": 20, "similarity": "jaccard"},
+        "counts": {"nodes": 10, "edges": 20},
+        "coverage": {"movies_with_genre": 1.0},
+        "validation": {"ok": validation_ok, "checks": [{"name": "test", "ok": validation_ok, "detail": "ok"}]},
+    }
+    store.publish("graph", report)
+    return report
+
+
 class VersionFixture(unittest.TestCase):
     def setUp(self):
         self.directory = TemporaryDirectory()
@@ -203,6 +230,22 @@ class VersionTests(VersionFixture):
         migrate(self.root)
         self.assertEqual(files, {str(path): (path.stat().st_mtime_ns, path.read_bytes()) for path in self.root.rglob("*") if path.is_file()})
 
+    def test_graph_versions_preserve_selection_and_reject_invalid(self):
+        g1 = graph_fixture(self.store, "kg-20260103T000000Z-11111111", self.clean_a, self.exp_a, min_support=5)
+        self.assertEqual(self.store.selection().graph_id, g1["graph_id"])
+        g2 = graph_fixture(self.store, "kg-20260103T000000Z-22222222", self.clean_a, self.exp_a, min_support=10)
+        self.assertEqual(self.store.selection().graph_id, g1["graph_id"])
+        g_bad = graph_fixture(self.store, "kg-20260103T000000Z-33333333", self.clean_a, self.exp_a, validation_ok=False)
+        view = overview(self.store)
+        self.assertTrue(view["graph_ready"])
+        self.assertEqual(len(view["versions"]["graph"]), 3)
+        by_id = {item["graph_id"]: item for item in view["versions"]["graph"]}
+        self.assertFalse(by_id[g_bad["graph_id"]]["available"])
+        with self.assertRaisesRegex(VersionError, "校验未通过"):
+            self.store.choose("graph", g_bad["graph_id"])
+        self.store.choose("graph", g2["graph_id"])
+        self.assertEqual(self.store.selection().graph_id, g2["graph_id"])
+
 
 class TrainingStorageTests(VersionFixture):
     def test_new_cleaning_separates_reusable_data_and_job_intermediates(self):
@@ -323,6 +366,20 @@ class VersionHTTPTests(VersionFixture):
             self.assertEqual(status, 202)
             self.assertEqual(submit.call_args.args[2], self.clean_a["task_id"])
             self.assertEqual(self.request("/api/train", {"clean_task_id": "missing"})[0], 400)
+            g1 = graph_fixture(self.store, "kg-20260103T000000Z-aaaaaaaa", self.clean_a, self.exp_a)
+            self.assertEqual(self.request("/api/graph/build", {"high_rating": 4, "min_support": 8, "top_k": 15})[0], 400)
+            status, _ = self.request("/api/graph/build", {
+                "clean_task_id": self.clean_a["task_id"],
+                "experiment_id": self.exp_a["experiment_id"],
+                "high_rating": 4, "min_support": 8, "top_k": 15,
+            })
+            self.assertEqual(status, 202)
+            self.assertEqual(submit.call_args.args[-3:], (4, 8, 15))
+            self.assertEqual(self.request("/api/graph/build", {"high_rating": 9})[0], 400)
+            self.assertEqual(self.request("/api/selection", {"kind": "graph", "id": g1["graph_id"]})[0], 200)
+            _, boot = self.request("/api/bootstrap")
+            graph_report_url = next(item["url"] for item in boot["artifacts"] if item["id"] == "graph-report")
+            self.assertEqual(self.request(graph_report_url)[1]["graph_id"], g1["graph_id"])
             session_id = "a" * 32
             web_server.save_session({"id": session_id, "messages": []})
             status, _ = self.request(f"/api/sessions/{session_id}/messages", {"content": "查看指标"})

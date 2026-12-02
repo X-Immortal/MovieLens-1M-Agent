@@ -10,7 +10,7 @@ from typing import Literal
 import joblib
 import pandas as pd
 from jsonschema import Draft202012Validator, ValidationError
-from kg import active_graph, graph_summary
+from kg import graph_summary
 from kg_tools import KG_TOOLS, KG_TOOL_TASKS, execute_kg_tool
 from kg_tools import TOOL_DEFINITIONS as KG_TOOL_DEFINITIONS
 from ml_experiment import (
@@ -339,18 +339,17 @@ def execute_tool(name: str, arguments: dict, *, selection: Selection | None = No
         field = ".".join(str(part) for part in exc.absolute_path) or "参数"
         raise ToolError(f"{name} 的 {field} 无效：{exc.message}") from exc
     if name in KG_TOOLS:
-        result = execute_kg_tool(name, arguments)
-        status = "completed" if result.get("available", True) else "unavailable"
-        current = active_graph()
-        if current is not None and name != "graph_status":
-            basis = graph_summary(current[0])
+        result = execute_kg_tool(name, arguments, selection=selection)
+        if name != "graph_status":
+            report, _ = STORE.graph(result["graph_id"])
+            basis = graph_summary(report)
             result = {
                 **result,
                 "graph_basis": basis,
                 "experiment_id": basis["source"]["experiment_id"],
                 "data_version": basis["source"]["cleaned_data_version"],
             }
-        return {"status": status, **result, "tool": name, "task": KG_TOOL_TASKS[name]}
+        return {"status": "completed", **result, "tool": name, "task": KG_TOOL_TASKS[name]}
     if selection is not None and name in TOOLS and selection.experiment_id is None:
         raise ToolError("尚未选择分析实验，请先训练或选择已有实验。")
     experiment_id = selection.experiment_id if selection else None

@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -18,14 +19,15 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from agent import MovieLensAgent, conversation_history
-from kg import build_graph
+from kg import GraphError, build_graph
 from kg_tools import ToolError, graph_neighbors, graph_status
 from versions import RUNTIME, STORE, Selection, VersionError
 from workspace import artifacts, overview, public_artifacts
 
-WEB = Path(os.environ.get("WEB_DIR", str(Path(__file__).parent / "web")))
+APP_DIR = Path(__file__).resolve().parent
+WEB = Path(os.environ.get("WEB_DIR", str(APP_DIR.parent / "frontend" / "dist")))
 if not WEB.is_dir():
-    WEB = Path(__file__).parent / "web"
+    WEB = APP_DIR.parent / "frontend" / "dist"
 SESSIONS = RUNTIME / "sessions"
 SESSIONS.mkdir(parents=True, exist_ok=True)
 POOL = ThreadPoolExecutor(max_workers=3)
@@ -221,9 +223,11 @@ def do_agent(job_id: str, session_id: str, prompt: str, messages: list[dict], se
             job_notify(job_id)
 
 
-def do_graph(job_id: str) -> None:
+def do_graph(job_id: str, clean_task_id: str, experiment_id: str,
+             high_rating: int = 4, min_support: int = 5, top_k: int = 20) -> None:
     try:
-        report = build_graph()
+        report = build_graph(clean_task_id, experiment_id,
+                             high_rating=high_rating, min_support=min_support, top_k=top_k)
         with LOCK:
             JOBS[job_id].update(state="completed", stage="知识图谱构建完成", graph_id=report["graph_id"])
             job_notify(job_id)
@@ -235,7 +239,7 @@ def do_graph(job_id: str) -> None:
 
 def do_train(job_id: str, clean_task_id: str, run_id: str) -> None:
     try:
-        process = subprocess.run(["python3", "/app/ml_experiment.py", "train",
+        process = subprocess.run([sys.executable, str(APP_DIR / "ml_experiment.py"), "train",
                                   "--clean-task", clean_task_id, "--experiment-id", run_id],
                                  text=True, capture_output=True, check=False)
         log = RUNTIME / "jobs" / run_id / "logs" / "train.log"
@@ -341,12 +345,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/graph/neighbors":
             query = parse_qs(urlsplit(self.path).query)
             node = (query.get("node") or ["user:1"])[0]
+            graph_id = (query.get("graph_id") or [None])[0]
             try:
                 limit = max(10, min(120, int((query.get("limit") or ["60"])[0])))
             except ValueError:
                 limit = 60
             try:
-                self.json(200, graph_neighbors(node, limit))
+                self.json(200, graph_neighbors(node, limit, graph_id=graph_id))
             except (ToolError, ValueError) as exc:
                 self.json(400, {"error": str(exc)})
         elif path.startswith("/api/sessions/"):
@@ -368,11 +373,16 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/artifacts":
             self.json(200, public_artifacts(STORE, STORE.selection()))
         elif path.startswith("/api/artifacts/"):
-            match = re.fullmatch(r"/api/artifacts/(clean|experiment)/([A-Za-z0-9_-]{1,80})/([A-Za-z0-9_.-]+)", path)
+            match = re.fullmatch(r"/api/artifacts/(clean|experiment|graph)/([A-Za-z0-9_-]{1,80})/([A-Za-z0-9_.-]+)", path)
             selected = None
             if match:
                 kind, identifier, key = match.groups()
-                selection = Selection(clean_task_id=identifier) if kind == "clean" else Selection(experiment_id=identifier)
+                if kind == "clean":
+                    selection = Selection(clean_task_id=identifier)
+                elif kind == "experiment":
+                    selection = Selection(experiment_id=identifier)
+                else:
+                    selection = Selection(graph_id=identifier)
                 selected = next((row for row in artifacts(STORE, selection) if row["id"] == key), None)
             self.file(selected["path"], True) if selected else self.json(404, {"error": "文件不存在或所属版本不可用。"})
         else:
@@ -425,6 +435,32 @@ class Handler(BaseHTTPRequestHandler):
             self.json(400, {"error": "请求内容不是有效 JSON。"})
             return
         if path == "/api/graph/build":
+            try:
+                allowed = {"clean_task_id", "experiment_id", "high_rating", "min_support", "top_k"}
+                if not set(payload).issubset(allowed):
+                    raise GraphError("包含不支持的图谱构建参数。")
+                current_sel = STORE.selection()
+                clean_task_id = payload.get("clean_task_id", current_sel.clean_task_id)
+                experiment_id = payload.get("experiment_id", current_sel.experiment_id)
+                clean = STORE.clean(clean_task_id)
+                exp, _ = STORE.experiment(experiment_id)
+                if exp["source_task_id"] != clean["task_id"]:
+                    raise GraphError("实验的训练来源与所选清洗数据不一致，不能构建图谱。")
+                if exp["boundaries"] != clean["boundaries"]:
+                    raise GraphError("实验与清洗数据的时间边界不一致。")
+                high_rating = payload.get("high_rating", 4)
+                min_support = payload.get("min_support", 5)
+                top_k = payload.get("top_k", 20)
+                for val, label, lo, hi in (
+                    (high_rating, "high_rating", 1, 5),
+                    (min_support, "min_support", 1, 100),
+                    (top_k, "top_k", 1, 100),
+                ):
+                    if isinstance(val, bool) or not isinstance(val, int) or not lo <= val <= hi:
+                        raise GraphError(f"{label} 必须是 {lo} 至 {hi} 之间的整数。")
+            except (VersionError, GraphError, TypeError) as exc:
+                self.json(400, {"error": str(exc)})
+                return
             with LOCK:
                 if any(job["state"] == "running" and job.get("kind") == "graph" for job in JOBS.values()):
                     self.json(409, {"error": "知识图谱正在构建。"})
@@ -432,7 +468,8 @@ class Handler(BaseHTTPRequestHandler):
                 job_id = uuid.uuid4().hex
                 JOBS[job_id] = {"id": job_id, "state": "running", "kind": "graph",
                                 "stage": "正在构建知识图谱", "started_at": time.time()}
-                POOL.submit(do_graph, job_id)
+                POOL.submit(do_graph, job_id, clean["task_id"], exp["experiment_id"],
+                            high_rating, min_support, top_k)
             self.json(202, {"job_id": job_id})
         elif path == "/api/selection":
             try:

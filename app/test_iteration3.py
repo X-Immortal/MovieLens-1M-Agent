@@ -7,11 +7,12 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from kg import active_graph, graph_summary
+from kg import graph_summary
 from kg_tools import (KG_TOOL_TASKS, ToolError, _context, _data, _mine_hierarchical, _mine_kmeans,
                       _mine_louvain, _pagerank, _random_walk, graph_neighbors, graph_status,
                       recommend_ii, recommend_uu)
 from ml_tools import TOOL_DEFINITIONS, ToolError as RegistryToolError, execute_tool
+from versions import STORE, Selection, VersionError
 
 
 class GraphStatusTests(unittest.TestCase):
@@ -129,6 +130,16 @@ class MiningTests(unittest.TestCase):
         with self.assertRaises(ToolError):
             _mine_kmeans(report, directory, 5, 10000, None)
 
+    def test_focus_movie_included_in_table_and_subgraph(self):
+        report, directory = _context()
+        full = _mine_kmeans(report, directory, 8, 8, None)
+        smallest = full["communities"][-1]
+        focus_id = smallest["top_movies"][0]["movie_id"]
+        focused = _mine_kmeans(report, directory, 3, 8, focus_id)
+        self.assertIn(smallest["community"], [row["community"] for row in focused["communities"]])
+        sub_nodes = {node["id"] for node in focused["subgraph"]["nodes"]}
+        self.assertIn(focus_id, sub_nodes)
+
 
 class LinkTests(unittest.TestCase):
     def test_pagerank_converges(self):
@@ -183,15 +194,30 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaises(RegistryToolError):
             execute_tool("recommend_uu", {"user_id": -1})
 
+    def test_recommend_tuning_parameters(self):
+        uu = recommend_uu(1, 5, k_neighbors=20, min_common=5)
+        self.assertEqual(uu["params"]["k_neighbors"], 20)
+        self.assertEqual(uu["params"]["min_common"], 5)
+        ii = recommend_ii(1, 5, top_k_similar=5, min_common=5)
+        self.assertEqual(ii["params"]["top_k_similar"], 5)
+        self.assertEqual(ii["params"]["min_common"], 5)
+
     def test_graph_neighbors_genre_count_and_user_disclaimer(self):
-        genre_res = graph_neighbors("genre:Comedy", 10)
+        genre_res = graph_neighbors("genre:Comedy", 25)
         self.assertLess(genre_res["detail"]["attributes"]["电影数"], 3000)
+        node_ids = {node["id"] for node in genre_res["nodes"]}
+        self.assertEqual(len(node_ids), genre_res["graph"]["nodes"])
+        self.assertEqual(len(genre_res["edges"]), genre_res["graph"]["relations"])
+        self.assertTrue(all(edge["from"] in node_ids and edge["to"] in node_ids for edge in genre_res["edges"]))
         user_attrs = graph_neighbors("user:1", 10)["detail"]["attributes"]
         self.assertIn("属性说明", user_attrs)
         self.assertIn("K-Means 群体（派生）", user_attrs)
 
-    def test_missing_or_mismatched_graph_blocks_tasks(self):
-        with patch("kg_tools.active_graph", return_value=None):
+    def test_missing_validation_failed_or_mismatched_graph_blocks_tasks(self):
+        with patch.object(STORE, "graph", side_effect=VersionError("尚未构建或选择知识图谱")):
+            status = execute_tool("graph_status", {}, selection=Selection("a", "b", None))
+            self.assertEqual(status["status"], "completed")
+            self.assertFalse(status["available"])
             for tool_name, args in (("recommend_uu", {"user_id": 1}),
                                     ("mine_kmeans", {}),
                                     ("link_pagerank", {})):
@@ -199,9 +225,16 @@ class RegistryTests(unittest.TestCase):
                     execute_tool(tool_name, args)
         report, directory = _context()
         bad_report = {**report, "source": {**report["source"], "clean_task_id": "mismatched-task"}}
-        with patch("kg_tools.active_graph", return_value=(bad_report, directory)):
+        with patch.object(STORE, "graph", return_value=(bad_report, directory)):
             with self.assertRaises(ToolError):
                 execute_tool("recommend_uu", {"user_id": 1})
+        invalid_report = {**report, "validation": {**report["validation"], "ok": False}}
+        with patch.object(STORE, "graph", return_value=(invalid_report, directory)):
+            for tool_name, args in (("recommend_uu", {"user_id": 1}),
+                                    ("mine_kmeans", {}),
+                                    ("link_pagerank", {})):
+                with self.assertRaisesRegex(ToolError, "校验未通过"):
+                    execute_tool(tool_name, args)
 
 
 if __name__ == "__main__":

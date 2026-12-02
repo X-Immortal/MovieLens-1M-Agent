@@ -1,13 +1,14 @@
 """迭代三：电影领域知识图谱的构建、校验与版本存储。
 
 图谱只使用训练期（时间戳 <= T1）的清洗数据，以及迭代二的用户画像/群体/降维结果。
-每个图谱版本保存在 runtime/graphs/<graph_id>/，并登记到 runtime/state/graph.json。
+每个图谱版本以不可变编号保存在 runtime/graphs/<graph_id>/，并由 VersionStore 统一登记与切换。
 """
 from __future__ import annotations
 
-import hashlib
+import argparse
 import json
 import time
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,10 +16,10 @@ import numpy as np
 import pandas as pd
 from scipy import sparse
 
-from versions import RUNTIME, STORE, VersionError, read_json, write_json
+from versions import STORE, VersionError
 
 BUILDER_VERSION = "kg-builder-v1"
-GRAPH_CONFIG = {
+DEFAULT_GRAPH_CONFIG = {
     "high_rating": 4,
     "min_support": 5,
     "top_k": 20,
@@ -31,48 +32,19 @@ class GraphError(ValueError):
     pass
 
 
-def graphs_root() -> Path:
-    return RUNTIME / "graphs"
-
-
-def state_path() -> Path:
-    return RUNTIME / "state" / "graph.json"
-
-
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _read_dat(path: Path, names: list[str]) -> pd.DataFrame:
-    return pd.read_csv(path, sep="::", engine="python", names=names, dtype=str)
+    return pd.read_csv(path, sep="::", engine="python", names=names, dtype=str,
+                       encoding="utf-8", encoding_errors="replace")
 
 
-def _report_path(graph_id: str) -> Path:
-    return graphs_root() / graph_id / "report.json"
-
-
-def graph_report(graph_id: str) -> tuple[dict, Path]:
-    if not graph_id or any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for ch in graph_id.lower()):
-        raise GraphError("图谱版本编号无效。")
-    path = _report_path(graph_id)
-    try:
-        report = read_json(path)
-    except (OSError, ValueError) as exc:
-        raise GraphError("知识图谱报告缺失，请先构建图谱。") from exc
-    if report.get("status") != "completed":
-        raise GraphError("知识图谱尚未构建完成。")
-    return report, path.parent
-
-
-def active_graph() -> tuple[dict, Path] | None:
-    try:
-        state = read_json(state_path())
-    except (OSError, ValueError):
-        return None
-    try:
-        return graph_report(state.get("graph_id", ""))
-    except GraphError:
-        return None
+def _int_param(value: int, name: str, minimum: int, maximum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise GraphError(f"{name} 必须是 {minimum} 至 {maximum} 之间的整数。")
+    return value
 
 
 def graph_summary(report: dict) -> dict:
@@ -157,8 +129,16 @@ def _movie_similarity(ratings: pd.DataFrame, movie_ids: pd.Index, config: dict) 
         subset=["MovieID", "NeighborID"]).reset_index(drop=True)
 
 
-def build_graph(clean_task_id: str | None = None, experiment_id: str | None = None) -> dict:
+def build_graph(clean_task_id: str | None = None, experiment_id: str | None = None,
+                *, high_rating: int = 4, min_support: int = 5, top_k: int = 20,
+                graph_id: str | None = None) -> dict:
     started = time.time()
+    config = {
+        **DEFAULT_GRAPH_CONFIG,
+        "high_rating": _int_param(high_rating, "high_rating", 1, 5),
+        "min_support": _int_param(min_support, "min_support", 1, 100),
+        "top_k": _int_param(top_k, "top_k", 1, 100),
+    }
     try:
         clean = STORE.clean(clean_task_id)
         experiment, directory = STORE.experiment(experiment_id)
@@ -218,13 +198,12 @@ def build_graph(clean_task_id: str | None = None, experiment_id: str | None = No
             columns = {column: f"{prefix}{index}" for index, column in enumerate(coord_cols, 1)}
             user_attrs = user_attrs.merge(frame[["UserID", *columns]].rename(columns=columns), on="UserID", how="left")
 
-    similar = _movie_similarity(ratings, pd.Index(sorted(known_movies)), GRAPH_CONFIG)
+    similar = _movie_similarity(ratings, pd.Index(sorted(known_movies)), config)
     if similar.empty:
         raise GraphError("高分共评不足以形成电影相似关系，请降低支撑数或检查训练期数据。")
 
     movie_ids = set(ratings.MovieID.astype(int))
     train_users = set(ratings.UserID.astype(int))
-    all_users = set(users.UserID.dropna().astype(int))
     test_users = set(all_ratings.loc[all_ratings.Timestamp > t1, "UserID"].astype(int)) - train_users
     split = clean.get("time_split", {}).get("after", {})
     nodes = len(user_attrs) + len(movies) + len(genres)
@@ -246,9 +225,12 @@ def build_graph(clean_task_id: str | None = None, experiment_id: str | None = No
     check("版本一致", experiment["source_task_id"] == clean["task_id"], "实验来源与清洗版本一致")
     ok = all(item["ok"] for item in checks)
 
-    graph_id = f"kg-{clean['task_id']}-{experiment['experiment_id'][:8]}"
-    target = graphs_root() / graph_id
-    target.mkdir(parents=True, exist_ok=True)
+    graph_id = graph_id or f"kg-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
+    try:
+        target = STORE.report_path("graph", graph_id).parent
+        target.mkdir(parents=True, exist_ok=False)
+    except (VersionError, FileExistsError) as exc:
+        raise GraphError(f"无法创建图谱目录：{graph_id}") from exc
     user_attrs.to_csv(target / "users.csv", index=False)
     movies[["MovieID", "Title", "Genres"]].to_csv(target / "movies.csv", index=False)
     pd.DataFrame({"Genre": genres}).to_csv(target / "genres.csv", index=False)
@@ -271,7 +253,7 @@ def build_graph(clean_task_id: str | None = None, experiment_id: str | None = No
             "T1_epoch": t1,
             "T2": clean["boundaries"]["T2"],
         },
-        "config": GRAPH_CONFIG,
+        "config": config,
         "counts": {
             "nodes": nodes, "edges": edges,
             "users": len(user_attrs), "movies": len(movies), "genres": len(genres),
@@ -305,17 +287,22 @@ def build_graph(clean_task_id: str | None = None, experiment_id: str | None = No
             "derived": ["user_profile", "user_cluster", "user_projection", "movie_similarity"],
         },
     }
-    write_json(target / "report.json", report)
-    write_json(state_path(), {"graph_id": graph_id, "built_at": report["built_at"]})
+    try:
+        STORE.publish("graph", report)
+    except VersionError as exc:
+        raise GraphError(str(exc)) from exc
     return report
 
 
-def ensure_graph() -> tuple[dict, Path]:
-    current = active_graph()
-    if current is None:
-        raise GraphError("知识图谱尚未构建，请先在“分析资料”中构建图谱。")
-    return current
-
-
 if __name__ == "__main__":
-    print(json.dumps(build_graph(), ensure_ascii=False, indent=2))
+    parser = argparse.ArgumentParser(description="构建 MovieLens 知识图谱")
+    parser.add_argument("--clean-task", help="清洗任务编号；省略时使用当前所选清洗数据")
+    parser.add_argument("--experiment", help="分析实验编号；省略时使用当前所选实验")
+    parser.add_argument("--high-rating", type=int, default=4)
+    parser.add_argument("--min-support", type=int, default=5)
+    parser.add_argument("--top-k", type=int, default=20)
+    args = parser.parse_args()
+    print(json.dumps(build_graph(
+        args.clean_task, args.experiment,
+        high_rating=args.high_rating, min_support=args.min_support, top_k=args.top_k,
+    ), ensure_ascii=False, indent=2))

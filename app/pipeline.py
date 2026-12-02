@@ -69,7 +69,7 @@ def _run(cmd: list[str], log_file: Path) -> None:
     log_file.parent.mkdir(parents=True, exist_ok=True)
     with log_file.open("w", encoding="utf-8") as log:
         log.write("$ " + " ".join(cmd) + "\n")
-        process = subprocess.run(cmd, cwd="/app", stdout=log, stderr=subprocess.STDOUT, text=True, check=False)
+        process = subprocess.run(cmd, cwd=str(APP_DIR), stdout=log, stderr=subprocess.STDOUT, text=True, check=False)
     if process.returncode != 0:
         tail = log_file.read_text(encoding="utf-8", errors="replace")[-4000:]
         if ACTIVE_STATUS_PATH:
@@ -127,14 +127,14 @@ def _part_lines(output_path: Path):
 
 def _quality_job(table: str, input_path: Path, output_path: Path, side_users: Path | None, side_movies: Path | None, log_dir: Path) -> dict:
     args = [
-        "python3", "/app/hadoop_jobs/quality_mapper.py", "--table", table,
+        "python3", str(APP_DIR / "hadoop_jobs" / "quality_mapper.py"), "--table", table,
     ]
     if side_users:
         args += ["--users-file", str(side_users)]
     if side_movies:
         args += ["--movies-file", str(side_movies)]
     mapper = " ".join(args)
-    reducer = f"python3 /app/hadoop_jobs/quality_reducer.py --table {table}"
+    reducer = f"python3 {APP_DIR / 'hadoop_jobs' / 'quality_reducer.py'} --table {table}"
     _streaming_job(f"quality_{table}_{output_path.parent.name}", input_path, output_path, mapper, reducer, log_dir)
     for line in _part_lines(output_path):
         key, _, value = line.rstrip("\r\n").partition("\t")
@@ -144,14 +144,14 @@ def _quality_job(table: str, input_path: Path, output_path: Path, side_users: Pa
 
 
 def _clean_job(table: str, input_path: Path, output_path: Path, side_users: Path | None, side_movies: Path | None, log_dir: Path, data_dir: Path) -> dict:
-    args = ["python3", "/app/hadoop_jobs/clean_mapper.py", "--table", table]
+    args = ["python3", str(APP_DIR / "hadoop_jobs" / "clean_mapper.py"), "--table", table]
     if side_users:
         args += ["--users-file", str(side_users)]
     if side_movies:
         args += ["--movies-file", str(side_movies)]
     _streaming_job(
         f"clean_{table}", input_path, output_path,
-        " ".join(args), "python3 /app/hadoop_jobs/clean_reducer.py", log_dir,
+        " ".join(args), f"python3 {APP_DIR / 'hadoop_jobs' / 'clean_reducer.py'}", log_dir,
     )
     clean_file = data_dir / f"{table}.dat"
     reject_file = data_dir / "rejected" / f"{table}.rejected.jsonl"
@@ -216,8 +216,8 @@ def _score_hadoop(before: dict[str, dict], after: dict[str, dict], task_dir: Pat
                 handle.write(phase + "\t" + json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n")
     output_path = task_dir / "quality_scores"
     _streaming_job("quality_scores", input_path, output_path,
-                   "python3 /app/hadoop_jobs/score_mapper.py",
-                   "python3 /app/hadoop_jobs/score_reducer.py", log_dir)
+                   f"python3 {APP_DIR / 'hadoop_jobs' / 'score_mapper.py'}",
+                   f"python3 {APP_DIR / 'hadoop_jobs' / 'score_reducer.py'}", log_dir)
     for line in _part_lines(output_path):
         key, _, value = line.rstrip("\r\n").partition("\t")
         if key == "scores":

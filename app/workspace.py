@@ -29,19 +29,48 @@ def experiment_summary(report: dict) -> dict:
             "clusters": {name: item["n_clusters"] for name, item in report["analysis"]["clusters"].items()}}
 
 
+def graph_item_summary(report: dict, selection: Selection) -> dict:
+    source = report["source"]
+    matches = (
+        source["clean_task_id"] == selection.clean_task_id
+        and source["experiment_id"] == selection.experiment_id
+    )
+    return {
+        "graph_id": report["graph_id"],
+        "created_at": report.get("built_at") or created_at(report["graph_id"].removeprefix("kg-")),
+        "built_at": report.get("built_at"),
+        "source_task_id": source["clean_task_id"],
+        "experiment_id": source["experiment_id"],
+        "data_version": source["cleaned_data_version"],
+        "config": report.get("config", {}),
+        "counts": report.get("counts", {}),
+        "coverage": report.get("coverage", {}),
+        "validation": report.get("validation", {}),
+        "matches_selection": matches,
+    }
+
+
 def overview(store: VersionStore) -> dict:
     selection = store.selection()
-    catalog = {"clean": [], "experiment": []}
-    selected = {"clean": None, "experiment": None}
-    for kind, identifier, summarise in (("clean", selection.clean_task_id, clean_summary),
-                                        ("experiment", selection.experiment_id, experiment_summary)):
+    catalog = {"clean": [], "experiment": [], "graph": []}
+    selected = {"clean": None, "experiment": None, "graph": None}
+    for kind, identifier, summarise in (
+        ("clean", selection.clean_task_id, clean_summary),
+        ("experiment", selection.experiment_id, experiment_summary),
+        ("graph", selection.graph_id, lambda rep: graph_item_summary(rep, selection)),
+    ):
         for report in store.reports(kind):
             try:
                 item = summarise(report)
-                item_id = report["task_id" if kind == "clean" else "experiment_id"]
+                item_id = report[{"clean": "task_id", "experiment": "experiment_id", "graph": "graph_id"}[kind]]
                 item.update(available=True, error=None)
                 try:
-                    store.clean(item_id) if kind == "clean" else store.experiment(item_id)
+                    if kind == "clean":
+                        store.clean(item_id)
+                    elif kind == "experiment":
+                        store.experiment(item_id)
+                    else:
+                        store.graph(item_id)
                 except VersionError as exc:
                     item.update(available=False, error=str(exc))
                 catalog[kind].append(item)
@@ -50,8 +79,11 @@ def overview(store: VersionStore) -> dict:
             except KeyError:
                 continue
     errors = []
-    for kind, identifier, label in (("clean", selection.clean_task_id, "清洗数据"),
-                                     ("experiment", selection.experiment_id, "分析实验")):
+    for kind, identifier, label in (
+        ("clean", selection.clean_task_id, "清洗数据"),
+        ("experiment", selection.experiment_id, "分析实验"),
+        ("graph", selection.graph_id, "知识图谱"),
+    ):
         if identifier and not selected[kind]:
             errors.append(f"所选{label}的报告已缺失，请重新选择。")
         elif selected[kind] and not selected[kind]["available"]:
@@ -59,6 +91,7 @@ def overview(store: VersionStore) -> dict:
     return {"selection": selection.to_dict(), "versions": catalog,
             "quality": selected["clean"], "experiment": selected["experiment"],
             "model_ready": bool(selected["experiment"] and selected["experiment"]["available"]),
+            "graph_ready": bool(selected["graph"] and selected["graph"]["available"] and selected["graph"].get("matches_selection")),
             "version_errors": errors}
 
 
@@ -92,6 +125,16 @@ def artifacts(store: VersionStore, selection: Selection) -> list[dict]:
                                     ("agglomerative_assignments.csv", "层次聚类用户分群"),
                                     ("pca_coordinates.csv", "PCA 坐标"), ("truncated_svd_coordinates.csv", "SVD 坐标")):
                 add("experiment", report["experiment_id"], filename, label, directory / "tables" / filename)
+        except VersionError:
+            pass
+    if selection.graph_id:
+        try:
+            report, directory = store._report("graph", selection.graph_id)
+            add("graph", report["graph_id"], "graph-report", "知识图谱报告", directory / "report.json")
+            add("graph", report["graph_id"], "recommendation-eval", "推荐离线评估", directory / "recommendation_eval.json")
+            for filename, label in (("similar.csv", "电影相似边表"), ("users.csv", "图谱用户属性"),
+                                    ("movies.csv", "图谱电影实体"), ("movie_genres.csv", "电影类型关系")):
+                add("graph", report["graph_id"], filename, label, directory / filename)
         except VersionError:
             pass
     return rows
