@@ -13,10 +13,10 @@ const columns = (titles: string[]) => titles.map((title, index) => ({ title, dat
 const table = (titles: string[], rows: any[][], key: string) => <Table className="compact-table" size="small" pagination={false} rowKey={(_, index) => `${key}-${index}`} columns={columns(titles)} dataSource={rows.map((row) => Object.fromEntries(row.map((value, index) => [`c${index}`, value])))} />;
 
 export const welcomePrompts = [
-  { tag: '推荐 · 迭代三', prompt: '为 UserID 1 推荐 10 部电影，排除恐怖片' },
-  { tag: '图挖掘 · 迭代三', prompt: '发现电影社区，分成 8 个，比较两种算法' },
-  { tag: '链接分析 · 迭代三', prompt: '列出前 10 部最重要的电影' },
-  { tag: '主题链接 · 迭代三', prompt: '列出 Comedy 主题最相关的 5 部电影' },
+  { tag: '推荐对比 · 迭代三', prompt: '分别用 UUCF 和 IICF 为用户 1 推荐 5 部电影（排除恐怖片），并对比推荐依据和离线指标' },
+  { tag: '推荐调参 · 迭代三', prompt: '把 UUCF 的邻居数 k_neighbors 调成 20、min_common 调成 5，再给用户 1 推荐 5 部并对比参数变化' },
+  { tag: '图挖掘 · 迭代三', prompt: '用 K-Means 和 Ward 层次聚类做 8 个电影社区发现，聚焦电影 2571，对比模块度和轮廓系数' },
+  { tag: '链接分析 · 迭代三', prompt: '运行 PageRank 看前 5 名，再以电影 2571 为起点做随机游走，最后看 Comedy 主题最相关电影' },
   { tag: '评分预测 · 迭代二', prompt: '用户 1 会给电影 1 打高分吗？' },
   { tag: '用户分群 · 迭代二', prompt: '比较 K-Means 与层次聚类的用户群体。' },
   { tag: '降维对比 · 迭代二', prompt: '比较 PCA 与 SVD 的二维降维结果。' },
@@ -24,7 +24,10 @@ export const welcomePrompts = [
 ];
 
 const followUpsByTask: Record<string, string[]> = {
-  recommendation: ['仅用 User-User 推荐 5 部，排除动作片', '改用 Item-Item 推荐 5 部并说明依据'],
+  recommendation: [
+    '把 UUCF 的邻居数 k_neighbors 调成 20、min_common 调成 5，再给用户 1 推荐 5 部并对比',
+    '改用 Item-Item（top_k_similar=5，min_common=5）推荐 5 部并说明依据',
+  ],
   mining: ['改用 Louvain 算法按模块度最大化发现社区', '把社区数改成 6 个再比较一次'],
   link: ['用随机游走从 Matrix (2571) 出发找出最相关电影', '列出 Drama 主题最相关的 5 部电影'],
   classification: ['查看逻辑回归与决策树的全部测试集指标'],

@@ -803,8 +803,11 @@ def graph_neighbors(node_id: str, limit: int = 60, *, graph_id: str | None = Non
             edges.append({"from": f"movie:{movie}", "to": f"genre:{genre}", "relation": "BELONGS_TO"})
 
     kind, _, raw = node_id.partition(":")
-    detail: dict = {"node": node_id, "type": kind, "source": "datasets/<clean_task_id>",
-                    "train_cutoff": report["source"]["T1"], "graph_id": report["graph_id"]}
+    source_meta = report.get("source", {})
+    clean_id = source_meta.get("clean_task_id") or "<clean_task_id>"
+    exp_id = source_meta.get("experiment_id") or "<experiment_id>"
+    detail: dict = {"node": node_id, "type": kind, "source": f"datasets/{clean_id}",
+                    "train_cutoff": source_meta.get("T1"), "graph_id": report["graph_id"]}
     if kind == "user" and raw.isdigit() and int(raw) in data["known_users"]:
         user_id = int(raw)
         row = users.loc[user_id] if user_id in users.index else {}
@@ -818,7 +821,7 @@ def graph_neighbors(node_id: str, limit: int = 60, *, graph_id: str | None = Non
             return int(val) if isinstance(val, (float, np.floating)) and float(val).is_integer() else val
         detail.update(
             kind_label=f"用户 {user_id}",
-            source="datasets/<clean_task_id>/users.dat + experiments/<experiment_id>/tables/*.csv",
+            source=f"datasets/{clean_id}/users.dat + experiments/{exp_id}/tables/*.csv",
             attributes={
                 "性别（原始）": _fmt(row.get("Gender")),
                 "年龄段（原始）": _fmt(row.get("Age")),
@@ -841,7 +844,7 @@ def graph_neighbors(node_id: str, limit: int = 60, *, graph_id: str | None = Non
         movie = int(raw)
         detail.update(
             kind_label=table[movie]["title"],
-            source="datasets/<clean_task_id>/movies.dat + ratings.dat",
+            source=f"datasets/{clean_id}/movies.dat + ratings.dat",
             attributes={
                 "电影编号": movie,
                 "类型": "、".join(table[movie]["genres"]),
@@ -868,7 +871,7 @@ def graph_neighbors(node_id: str, limit: int = 60, *, graph_id: str | None = Non
         movies = [movie for movie, values in genres.items() if genre_name in values]
         detail.update(
             kind_label=genre_name,
-            source="datasets/<clean_task_id>/movies.dat",
+            source=f"datasets/{clean_id}/movies.dat",
             attributes={"类型": genre_name, "电影数": len(movies), "来源类型": "原始数据事实"},
         )
         add(f"genre:{genre_name}", "genre", genre_name, genre=genre_name)

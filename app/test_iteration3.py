@@ -204,12 +204,16 @@ class RegistryTests(unittest.TestCase):
 
     def test_graph_neighbors_genre_count_and_user_disclaimer(self):
         genre_res = graph_neighbors("genre:Comedy", 25)
+        self.assertNotIn("<clean_task_id>", genre_res["detail"]["source"])
         self.assertLess(genre_res["detail"]["attributes"]["电影数"], 3000)
         node_ids = {node["id"] for node in genre_res["nodes"]}
         self.assertEqual(len(node_ids), genre_res["graph"]["nodes"])
         self.assertEqual(len(genre_res["edges"]), genre_res["graph"]["relations"])
         self.assertTrue(all(edge["from"] in node_ids and edge["to"] in node_ids for edge in genre_res["edges"]))
-        user_attrs = graph_neighbors("user:1", 10)["detail"]["attributes"]
+        user_detail = graph_neighbors("user:1", 10)["detail"]
+        self.assertNotIn("<clean_task_id>", user_detail["source"])
+        self.assertNotIn("<experiment_id>", user_detail["source"])
+        user_attrs = user_detail["attributes"]
         self.assertIn("属性说明", user_attrs)
         self.assertIn("K-Means 群体（派生）", user_attrs)
 

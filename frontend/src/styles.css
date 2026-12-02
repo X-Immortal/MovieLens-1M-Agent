@@ -245,8 +245,9 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .composer-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: #f7fafc; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .composer-pill:hover { border-color: var(--accent); color: var(--accent); }
 .composer-pill.active { border-color: #93bed7; background: #e8f3f9; color: var(--accent); font-weight: 600; }
-.examples-popover { display: flex; flex-direction: column; gap: 6px; width: 340px; max-width: 82vw; }
-.example-pop-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid #e6edf2; border-radius: 8px; background: #fbfcfd; text-align: left; font-size: 12.5px; color: var(--ink); }
+.examples-popover { display: flex; flex-direction: column; gap: 6px; width: 420px; max-width: 86vw; max-height: 60vh; overflow-y: auto; }
+.example-pop-item { display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px; border: 1px solid #e6edf2; border-radius: 8px; background: #fbfcfd; text-align: left; font-size: 12.5px; line-height: 1.45; color: var(--ink); }
+.example-pop-item .prompt-tag { flex: none; margin-top: 1px; }
 .example-pop-item:hover { border-color: var(--accent); background: #eff6fa; }
 .thinking-note { margin-bottom: 6px; color: var(--muted); font-size: 12.5px; white-space: pre-wrap; }
 .thinking-calls { display: flex; flex-direction: column; gap: 4px; }
