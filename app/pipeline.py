@@ -111,10 +111,18 @@ def _streaming_job(
     _run(cmd, log_dir / f"{name}.log")
 
 
+def _decode_line(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1")
+
+
 def _part_lines(output_path: Path):
     for part in sorted(output_path.glob("part-*")):
-        with part.open(encoding="utf-8", errors="replace") as handle:
-            yield from handle
+        with part.open("rb") as handle:
+            for raw in handle:
+                yield _decode_line(raw)
 
 
 def _quality_job(table: str, input_path: Path, output_path: Path, side_users: Path | None, side_movies: Path | None, log_dir: Path) -> dict:

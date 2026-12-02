@@ -31,7 +31,16 @@ def flush():
             print("REJECT\t" + rejected)
 
 
-for line in sys.stdin:
+def _decode_line(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1")
+
+
+sys.stdout.reconfigure(encoding="utf-8")
+for raw_bytes in sys.stdin.buffer:
+    line = _decode_line(raw_bytes)
     key, _, value = line.rstrip("\r\n").partition("\t")
     if key != current_key:
         flush()

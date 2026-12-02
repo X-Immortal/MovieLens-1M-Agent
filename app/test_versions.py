@@ -4,6 +4,8 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import subprocess
+import sys
 import threading
 import unittest
 import urllib.error
@@ -249,6 +251,36 @@ class TrainingStorageTests(VersionFixture):
             for name in ("kmeans", "agglomerative", "pca", "truncated_svd"):
                 self.assertEqual(ml_tools.TOOLS[name]()["status"], "completed")
         ml_tools._reference_tables.cache_clear()
+
+    def test_mixed_utf8_and_latin1_movies_preserve_accents(self):
+        mixed = (
+            "1741::Midaq Alley (Callejón de los milagros, El) (1995)::Drama\n".encode("latin-1")
+            + "332::Léon / Amélie (1994)::Horror|Sci-Fi\n".encode("utf-8")
+        )
+        with TemporaryDirectory() as temporary:
+            part_dir = Path(temporary) / "part"
+            part_dir.mkdir()
+            (part_dir / "part-00000").write_bytes(b"DATA\t" + mixed.replace(b"\n", b"\nDATA\t", 1))
+            decoded = [line.rstrip("\n") for line in pipeline._part_lines(part_dir)]
+            self.assertEqual(decoded, [
+                "DATA\t1741::Midaq Alley (Callejón de los milagros, El) (1995)::Drama",
+                "DATA\t332::Léon / Amélie (1994)::Horror|Sci-Fi",
+            ])
+            jobs = Path(__file__).resolve().parent / "hadoop_jobs"
+            mapped = subprocess.run(
+                [sys.executable, str(jobs / "clean_mapper.py"), "--table", "movies"],
+                input=mixed, capture_output=True, check=True,
+            )
+            reduced = subprocess.run(
+                [sys.executable, str(jobs / "clean_reducer.py")],
+                input=b"".join(sorted(mapped.stdout.splitlines(keepends=True))),
+                capture_output=True, check=True,
+            )
+            out_lines = [line for line in reduced.stdout.decode("utf-8").splitlines() if line.startswith("DATA\t")]
+            self.assertEqual(sorted(out_lines), sorted([
+                "DATA\t1741::Midaq Alley (Callejón de los milagros, El) (1995)::Drama",
+                "DATA\t332::Léon / Amélie (1994)::Horror|Sci-Fi",
+            ]))
 
 
 class VersionHTTPTests(VersionFixture):

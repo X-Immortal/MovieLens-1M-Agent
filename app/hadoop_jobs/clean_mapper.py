@@ -68,7 +68,15 @@ def validate(table, raw, user_ids, movie_ids):
         return None, "non_numeric_field"
 
 
+def _decode_line(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1")
+
+
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     parser.add_argument("--table", required=True, choices=["ratings", "movies", "users"])
     parser.add_argument("--users-file")
@@ -76,8 +84,8 @@ def main():
     args = parser.parse_args()
     user_ids = load_ids(args.users_file, 5)
     movie_ids = load_ids(args.movies_file, 3)
-    for raw_line in sys.stdin:
-        raw = raw_line.rstrip("\r\n")
+    for raw_bytes in sys.stdin.buffer:
+        raw = _decode_line(raw_bytes).rstrip("\r\n")
         canonical, key_or_reason = validate(args.table, raw, user_ids, movie_ids)
         if canonical is None:
             payload = {"reason": key_or_reason, "raw": raw}
