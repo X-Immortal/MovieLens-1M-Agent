@@ -1,7 +1,9 @@
 {
   "graph": {
-    "graph_id": "kg-20260930T142636Z-939659b5-20261020",
+    "graph_id": "kg-20261202T090758Z-5a37bb16",
     "builder_version": "kg-builder-v1",
+    "built_at": "2026-12-02T09:07:59Z",
+    "seconds": 6.588,
     "source": {
       "clean_task_id": "20260930T142636Z-939659b5",
       "cleaned_data_version": "ml-1m-clean-v1-20260930T142636Z-939659b5",
@@ -58,7 +60,7 @@
     "pagerank": {
       "iterations": 70,
       "residual": 8.21e-11,
-      "seconds": 0.032,
+      "seconds": 0.043,
       "top5": [
         "Léon / Amélie (1994)",
         "Raiders of the Lost Ark (1981)",
@@ -70,7 +72,8 @@
     "random_walk": {
       "seed": "Matrix, The (1999)",
       "iterations": 80,
-      "seconds": 0.03,
+      "residual": 9.92e-11,
+      "seconds": 0.038,
       "top5": [
         "Matrix, The (1999)",
         "Star Wars: Episode V - The Empire Strikes Back (1980)",
@@ -81,7 +84,8 @@
     },
     "tspr_comedy": {
       "iterations": 75,
-      "seconds": 0.038,
+      "residual": 9.36e-11,
+      "seconds": 0.046,
       "top5": [
         "Hocus Pocus (1993)",
         "Ferris Bueller's Day Off (1986)",
@@ -133,9 +137,85 @@
       }
     }
   },
+  "tuned_comparison": {
+    "graph_id": "kg-20261202T090806Z-37558575",
+    "built_at": "2026-12-02T09:08:08Z",
+    "seconds": 5.875,
+    "counts": {
+      "nodes": 10071,
+      "edges": 1061725,
+      "similarity_edges": 65818
+    },
+    "validation_ok": true,
+    "projection": {
+      "nodes": 2693,
+      "edges": 32909,
+      "high_rating": 4,
+      "min_support": 10,
+      "top_k": 15
+    },
+    "mining": {
+      "kmeans": {
+        "communities": 8,
+        "modularity": 0.3667,
+        "silhouette": 0.3878,
+        "largest_share": 0.8043
+      },
+      "hierarchical": {
+        "communities": 8,
+        "modularity": 0.4328,
+        "silhouette": 0.2634,
+        "largest_share": 0.7018
+      },
+      "louvain": {
+        "communities": 10,
+        "modularity": 0.6204
+      }
+    },
+    "link": {
+      "pagerank": {
+        "iterations": 70,
+        "residual": 8.81e-11,
+        "seconds": 0.023,
+        "top5": [
+          "Léon / Amélie (1994)",
+          "Star Wars: Episode V - The Empire Strikes Back (1980)",
+          "Fargo (1996)",
+          "Shawshank Redemption, The (1994)",
+          "Raiders of the Lost Ark (1981)"
+        ]
+      },
+      "random_walk": {
+        "seed": "Matrix, The (1999)",
+        "iterations": 85,
+        "residual": 8.31e-11,
+        "seconds": 0.029,
+        "top5": [
+          "Matrix, The (1999)",
+          "Star Wars: Episode V - The Empire Strikes Back (1980)",
+          "Star Wars: Episode IV - A New Hope (1977)",
+          "Terminator, The (1984)",
+          "Terminator 2: Judgment Day (1991)"
+        ]
+      },
+      "tspr_comedy": {
+        "iterations": 79,
+        "residual": 8.08e-11,
+        "seconds": 0.101,
+        "top5": [
+          "Weird Science (1985)",
+          "Waterboy, The (1998)",
+          "Ferris Bueller's Day Off (1986)",
+          "Mr. Mom (1983)",
+          "Tommy Boy (1995)"
+        ]
+      }
+    }
+  },
   "tests": {
-    "iteration3": 23,
-    "all_suites": 63,
+    "iteration3": 25,
+    "all_suites": 70,
+    "live_suite": 7,
     "result": "OK"
   }
 }

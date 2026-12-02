@@ -52,12 +52,13 @@ Vite 开发服务器会把 `/api` 和 `/health` 请求转发到 `localhost:8501`
 
 在同一会话中可以继续问“同一个用户和电影，换成决策树”“为什么这两个概率不同”。展开“分析依据”查看参数、版本、时间切分和工具调用；“分析资料”提供报告及数据文件下载，散点图下方可下载 PNG。
 
-“分析资料”提供两个独立选择项：
+“分析资料”提供三个独立选择项：
 
-- **清洗数据**：用于质量查询、清洗文件下载和下一次训练，按完成时间与评分条数显示。
+- **清洗数据**：用于质量查询、清洗文件下载和下一次训练，按完成时间与评分条数显示；新执行的清洗作业对每行输入采用“先 `utf-8`、失败回退 `latin-1`”解码并输出 UTF-8。
 - **分析实验**：用于预测、分群和降维，按训练时间、维数和群数显示，并注明训练来源。
+- **知识图谱**：用于推荐、图挖掘、链接分析与图谱浏览，支持指定 `high_rating`、`min_support`、`top_k` 构图参数生成多个版本并在下拉框中切换或下载产物。
 
-重新清洗或训练会新增版本，保留已有选择；通过下拉框切换后生效并保存。每个实验始终读取其训练时的清洗数据，切换清洗数据不会使旧实验失效。分析与训练在提交时固定版本，运行中切换不影响已提交任务。选择作用于当前服务；历史回答保留原实验结果。完整编号和时间切分位于“版本详情与时间切分”。
+重新清洗、训练或构图都会新增不可变版本：新增清洗或实验会保留已有选择，构图完成时仅在尚未选中图谱的情况下自动选中，在“分析资料”内发起调优构图后页面会切换到新生成的图谱版本。每个实验与图谱均绑定其构建时的数据与实验来源，切换其他清洗或实验版本不会破坏历史产物自身记录。任务与提问在提交时固定当前选择，运行中切换不影响已提交任务；完整编号和时间切分位于“版本详情与时间切分”。
 
 会话列表右侧的删除按钮用于删除对应对话。正在分析的会话需等待完成；新建空白对话在发送第一条消息后保存。
 
@@ -73,8 +74,8 @@ Vite 开发服务器会把 `/api` 和 `/health` 请求转发到 `localhost:8501`
 | `quality_report` | 读取清洗报告与样例 |
 | `experiment_history` | 读取实验版本与指标摘要 |
 | `hadoop_streaming` | 按 `rule_version=default-v1` 执行清洗与评分 |
-| `graph_status` | 图谱版本、实体/关系数量、覆盖率、校验与当前选择一致性 |
-| `recommend_uu`、`recommend_ii` | `user_id`、`limit`、`exclude_genres`；返回推荐、分数与图谱证据路径 |
+| `graph_status` | 图谱版本、构图参数、实体/关系数量、覆盖率、校验与当前选择一致性 |
+| `recommend_uu`、`recommend_ii` | `user_id`、`limit`、`exclude_genres`、`k_neighbors`（UUCF）、`top_k_similar`（IICF）、`min_common`；返回推荐、分数与图谱证据路径 |
 | `mine_kmeans`、`mine_hierarchical`、`mine_louvain` | `clusters`、`limit`、`focus_movie_id`；返回社区、模块度、轮廓系数与子图 |
 | `link_pagerank`、`link_random_walk`、`link_tspr` | `limit`、`damping`，可选 `seed_movie_id` 或 `topic`；返回排序、收敛与耗时 |
 
@@ -109,13 +110,12 @@ docker compose run --rm --no-deps movielens-agent python3 /app/ml_experiment.py 
 | `runtime/datasets/<task_id>/` | 三张清洗数据表、`report.json` 与 `rejected/` 异常记录 |
 | `runtime/experiments/<experiment_id>/` | `models/` 模型、`tables/` 分析表与快照、`report.json` |
 | `runtime/jobs/<task_id>/` | 任务状态、`logs/` 日志、`work/` Hadoop 中间文件 |
-| `runtime/graphs/<graph_id>/` | 图谱实体、评分、类型、相似边与 `report.json` |
-| `runtime/state/graph.json` | 当前登记的知识图谱版本 |
+| `runtime/graphs/<graph_id>/` | 不可变图谱版本目录：实体、评分、类型、相似边与 `report.json` |
 | `runtime/sessions/` | 会话消息与工具调用记录 |
-| `runtime/state/selection.json` | 当前选择的清洗版本和分析实验 |
+| `runtime/state/selection.json` | 当前选择的清洗版本、分析实验与知识图谱版本 |
 | `runtime/archive/` | 迁移前的索引、报告副本及历史回归记录 |
 
-这些目录由运行过程创建。服务启动时自动迁移旧目录，保留数据、模型和会话。清洗数据与实验按版本保存；任务中间文件不参与后续模型查询。随文的[实验结果数据](docs/results/iteration2.json)保存报告所用统计和参数，供阅读与核对。
+这些目录由运行过程创建。服务启动时自动迁移旧目录，保留数据、模型和会话。清洗数据、实验与图谱均按不可变版本保存；任务中间文件不参与后续模型或图谱查询。随文的[迭代二实验结果](docs/results/iteration2.json)和[迭代三实验结果](docs/results/iteration3.json)保存报告所用统计和参数，供阅读与核对。
 
 ## 模块职责
 
@@ -131,7 +131,7 @@ docker compose run --rm --no-deps movielens-agent python3 /app/ml_experiment.py 
 | `app/web_server.py` | HTTP、会话和后台任务调度 |
 | `frontend/src/App.tsx` | 页面布局、会话流程和消息提交 |
 | `frontend/src/components/MessageView.tsx` | Agent 回答、算法结果和分析依据展示 |
-| `frontend/src/components/WorkspacePanel.tsx` | 版本选择、训练进度和报告下载 |
+| `frontend/src/components/WorkspacePanel.tsx` | 三类版本切换、实验训练、图谱构图调参与报告下载 |
 | `frontend/src/components/ScatterPlot.tsx` | ECharts 降维散点图与 PNG 下载 |
 | `frontend/src/components/GraphResults.tsx` | 推荐证据、社区与子图、链接排序、共同数据基础 |
 | `frontend/src/components/GraphBrowser.tsx` | 用户—电影—类型三列图谱浏览与实体详情 |
