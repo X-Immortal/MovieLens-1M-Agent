@@ -138,7 +138,7 @@ docker compose run --rm --no-deps movielens-agent python3 /app/ml_experiment.py 
 | `frontend/src/api.ts` | Axios API 请求封装 |
 | `app/migrate_runtime.py` | 旧运行目录迁移 |
 
-## 验证与提交
+## 验证与文档
 
 协议和会话检查不调用外部模型；算法检查需要完成清洗与训练：
 
@@ -153,9 +153,9 @@ curl -fsS http://localhost:8501/health
 docker compose exec -T -e RUN_LIVE_AGENT_TESTS=1 movielens-agent python3 -m unittest -v test_agent_live
 ```
 
-- [迭代三设计与结果](docs/iteration3/迭代三_知识图谱与任务Agent.md)
-- [迭代三实现说明与变更清单](docs/iteration3/迭代三_实现说明与变更清单.md)
-- [演示步骤](docs/iteration2/迭代二快捷检查与演示.md)
-- [交付检查记录](DELIVERY_CHECKLIST.md)
-- [提交说明](提交说明.md)
+相关文档：
+
+- [迭代三实验报告](docs/iteration3/迭代三实验报告.md)（知识图谱、推荐、图挖掘与链接分析设计与结果）
+- [迭代二实验报告](docs/iteration2/迭代二实验报告.md)与[迭代二检查与演示](docs/iteration2/迭代二快捷检查与演示.md)
+- [课程需求文档](docs/requirements/)
 
