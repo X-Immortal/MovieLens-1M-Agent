@@ -1,0 +1,3156 @@
+{
+  "generated_at": "2026-12-12T15:34:28.254322+00:00",
+  "model": "deepseek-v4-flash",
+  "base_url": "https://api.deepseek.com/v1",
+  "thinking": false,
+  "temperature": 0,
+  "selection": {
+    "clean_task_id": "20260930T142636Z-939659b5",
+    "experiment_id": "20261020T153549Z-d88b3980",
+    "graph_id": "kg-20261202T090758Z-5a37bb16"
+  },
+  "cleaned_data_version": "ml-1m-clean-v1-20260930T142636Z-939659b5",
+  "T1": "2002-08-04T23:40:58Z",
+  "experiments": [
+    {
+      "id": "task_2_1",
+      "name": "任务 2.1：专项降维（Action）",
+      "direction": "降维",
+      "scale": "专项",
+      "prompt": "请对动作片（Action）偏好用户执行专项 PCA 降维与近邻保留验收：复用截至 T1 的 18 维高分占比画像与全局 64/16/20 划分，筛选 Action 高分次数不少于 5 的用户，评估候选维数 2、4、6、8、10、12 并自动选维，完成全测试集评价与最多 32 人等距抽查。请完整汇报：拟合/验证/测试三组人数、六个候选维数的累计解释方差比/验证保留率/重构 RMSE、推荐维数与压缩比例 1-d/18、全测试集保留率/重构 RMSE/验收状态，以及抽查人数、回退候选数、最差抽查用户编号与保留数（全测试集指标与抽查统计分别报告）。",
+      "expected_tool": "pca_genre_evaluate",
+      "expected_genres": [
+        "Action"
+      ],
+      "standard": {
+        "status": "completed",
+        "error": null,
+        "duration_ms": 7772,
+        "token_usage": {
+          "prompt_tokens": 15524,
+          "completion_tokens": 354,
+          "total_tokens": 15878,
+          "llm_requests": 2,
+          "tool_calls_count": 1,
+          "business_tool_calls": 1,
+          "rounds": [
+            {
+              "round": 1,
+              "prompt_tokens": 5283,
+              "completion_tokens": 41,
+              "total_tokens": 5324,
+              "prompt_cache_hit_tokens": 4224,
+              "prompt_cache_miss_tokens": 1059
+            },
+            {
+              "round": 2,
+              "prompt_tokens": 10241,
+              "completion_tokens": 313,
+              "total_tokens": 10554,
+              "prompt_cache_hit_tokens": 5248,
+              "prompt_cache_miss_tokens": 4993
+            }
+          ],
+          "prompt_cache_hit_tokens": 9472,
+          "prompt_cache_miss_tokens": 6052
+        },
+        "summary": "Action 偏好用户专项 PCA 验收已完成，整体通过。数据划分为拟合 2948 人、验证 734 人、测试 890 人，未触发异常标记。\n\n六个候选维数中，累计解释方差比依次为 2 维 0.6035、4 维 0.7607、6 维 0.8584、8 维 0.9228、10 维 0.9642、12 维 0.9803；验证保留率依次为 0.1195、0.3549、0.5689、0.6910、0.8180、0.8816，重构 RMSE 依次为 0.0291、0.0222、0.0173、0.0126、0.0091、0.0066。仅 10 维与 12 维达标，自动选维取最小的 10 维，压缩比例 1-10/18 为 0.4444。\n\n全测试集（890 人）保留率 0.8143、重构 RMSE 0.0087，验收状态为通过，其中 214 人使用了全维回退。抽查 32 人中等距抽样，回退候选 11 人，最差用户 5418 仅保留 4 个近邻（保留率 0.4）。解释方差比是方差保留，不等同于全部信息保留比例。",
+        "tools": [
+          "pca_genre_evaluate"
+        ],
+        "tool_calls": [
+          {
+            "id": "call_00_MiYp7KtsDa8z3TDg6cr40588",
+            "name": "pca_genre_evaluate",
+            "arguments": {
+              "genre": "Action"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          }
+        ],
+        "ptc_executions": []
+      },
+      "ptc": {
+        "status": "completed",
+        "error": null,
+        "duration_ms": 4344,
+        "token_usage": {
+          "prompt_tokens": 8004,
+          "completion_tokens": 427,
+          "total_tokens": 8431,
+          "llm_requests": 2,
+          "tool_calls_count": 1,
+          "business_tool_calls": 1,
+          "rounds": [
+            {
+              "round": 1,
+              "prompt_tokens": 3558,
+              "completion_tokens": 170,
+              "total_tokens": 3728,
+              "prompt_cache_hit_tokens": 768,
+              "prompt_cache_miss_tokens": 2790
+            },
+            {
+              "round": 2,
+              "prompt_tokens": 4446,
+              "completion_tokens": 257,
+              "total_tokens": 4703,
+              "prompt_cache_hit_tokens": 3712,
+              "prompt_cache_miss_tokens": 734
+            }
+          ],
+          "prompt_cache_hit_tokens": 4480,
+          "prompt_cache_miss_tokens": 3524
+        },
+        "summary": "Action 偏好用户专项 PCA 验收已完成，整体通过。数据划分为拟合 2948 人、验证 734 人、测试 890 人，未触发异常标记。\n\n六个候选维数（2/4/6/8/10/12）的累计解释方差比为 0.603/0.761/0.858/0.923/0.964/0.980，验证保留率为 0.119/0.355/0.569/0.691/0.818/0.882，重构 RMSE 为 0.0291/0.0222/0.0173/0.0126/0.0091/0.0066；仅 10 维与 12 维达标，自动选维取最小的 10 维，压缩比例 1-10/18≈0.444。\n\n全测试集（890 人）保留率 0.8143、重构 RMSE 0.0087，验收状态为通过，其中 214 人使用了全测试集回退。抽查 32 人，回退候选 11 人，最差用户 5418 仅保留 4 个近邻。",
+        "tools": [
+          "pca_genre_evaluate"
+        ],
+        "tool_calls": [
+          {
+            "id": "call_00_d05cQMCxYzXdV3MVC7cM2106",
+            "name": "execute_ptc",
+            "arguments": {
+              "code_chars": 445
+            },
+            "status": "completed",
+            "inner_calls_count": 1
+          }
+        ],
+        "ptc_executions": [
+          {
+            "round": 1,
+            "id": "call_00_d05cQMCxYzXdV3MVC7cM2106",
+            "code": "const r = await tools.pca_genre_evaluate({ genre: \"Action\" });\nconst out = {\n  genre: r.genre,\n  split_counts: r.split_counts,\n  anomaly: r.anomaly,\n  anomaly_reason: r.anomaly_reason,\n  candidates: r.candidates,\n  recommended_dim: r.recommended_dim,\n  compression_ratio: r.compression_ratio,\n  test_metrics: r.test_metrics,\n  acceptance_status: r.acceptance_status,\n  audit_summary: r.audit_summary\n};\nconsole.log(JSON.stringify(out, null, 1));",
+            "status": "completed",
+            "exit_code": 0,
+            "stdout": "{\n \"genre\": \"Action\",\n \"split_counts\": {\n  \"fit\": 2948,\n  \"val\": 734,\n  \"test\": 890\n },\n \"anomaly\": false,\n \"anomaly_reason\": null,\n \"candidates\": [\n  {\n   \"dim\": 2,\n   \"cum_explained_variance_ratio\": 0.603497,\n   \"val_retention_rate\": 0.119482,\n   \"val_reconstruction_rmse\": 0.029088,\n   \"meets_criteria\": false\n  },\n  {\n   \"dim\": 4,\n   \"cum_explained_variance_ratio\": 0.760672,\n   \"val_retention_rate\": 0.354905,\n   \"val_reconstruction_rmse\": 0.022189,\n   \"meets_criteria\": false\n  },\n  {\n   \"dim\": 6,\n   \"cum_explained_variance_ratio\": 0.858444,\n   \"val_retention_rate\": 0.568937,\n   \"val_reconstruction_rmse\": 0.017266,\n   \"meets_criteria\": false\n  },\n  {\n   \"dim\": 8,\n   \"cum_explained_variance_ratio\": 0.922843,\n   \"val_retention_rate\": 0.691008,\n   \"val_reconstruction_rmse\": 0.012606,\n   \"meets_criteria\": false\n  },\n  {\n   \"dim\": 10,\n   \"cum_explained_variance_ratio\": 0.964153,\n   \"val_retention_rate\": 0.817984,\n   \"val_reconstruction_rmse\": 0.009089,\n   \"meets_criteria\": true\n  },\n  {\n   \"dim\": 12,\n   \"cum_explained_variance_ratio\": 0.980299,\n   \"val_retention_rate\": 0.881608,\n   \"val_reconstruction_rmse\": 0.006586,\n   \"meets_criteria\": true\n  }\n ],\n \"recommended_dim\": 10,\n \"compression_ratio\": 0.444444,\n \"test_metrics\": {\n  \"test_users\": 890,\n  \"test_retention_rate\": 0.81427,\n  \"test_reconstruction_rmse\": 0.008718,\n  \"full_test_fallback_count\": 214,\n  \"acceptance_status\": \"通过\"\n },\n \"acceptance_status\": \"通过\",\n \"audit_summary\": {\n  \"sampled_count\": 32,\n  \"fallback_candidate_count\": 11,\n  \"worst_user_id\": 5418,\n  \"worst_retained_count\": 4\n }\n}",
+            "stderr": "",
+            "duration_ms": 1872,
+            "inner_calls": [
+              {
+                "id": "ptc-call-1",
+                "name": "pca_genre_evaluate",
+                "arguments": {
+                  "genre": "Action"
+                },
+                "status": "completed"
+              }
+            ]
+          }
+        ]
+      },
+      "comparison": {
+        "standard_total_tokens": 15878,
+        "ptc_total_tokens": 8431,
+        "token_savings": 7447,
+        "token_savings_ratio": 0.469014,
+        "standard_prompt_tokens": 15524,
+        "ptc_prompt_tokens": 8004,
+        "standard_completion_tokens": 354,
+        "ptc_completion_tokens": 427,
+        "standard_llm_requests": 2,
+        "ptc_llm_requests": 2,
+        "standard_business_calls": 1,
+        "ptc_business_calls": 1
+      },
+      "consistency": {
+        "consistent": true,
+        "std_call_count": 1,
+        "ptc_call_count": 1,
+        "expected_call_count": 1,
+        "std_genres_order": [
+          "Action"
+        ],
+        "ptc_genres_order": [
+          "Action"
+        ],
+        "missing_std": [],
+        "missing_ptc": [],
+        "metric_mismatches": []
+      },
+      "data_results": [
+        {
+          "tool": "pca_genre_evaluate",
+          "genre": "Action",
+          "split_counts": {
+            "fit": 2948,
+            "val": 734,
+            "test": 890
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "dim": 2,
+              "cum_explained_variance_ratio": 0.603497,
+              "val_retention_rate": 0.119482,
+              "val_reconstruction_rmse": 0.029088,
+              "meets_criteria": false
+            },
+            {
+              "dim": 4,
+              "cum_explained_variance_ratio": 0.760672,
+              "val_retention_rate": 0.354905,
+              "val_reconstruction_rmse": 0.022189,
+              "meets_criteria": false
+            },
+            {
+              "dim": 6,
+              "cum_explained_variance_ratio": 0.858444,
+              "val_retention_rate": 0.568937,
+              "val_reconstruction_rmse": 0.017266,
+              "meets_criteria": false
+            },
+            {
+              "dim": 8,
+              "cum_explained_variance_ratio": 0.922843,
+              "val_retention_rate": 0.691008,
+              "val_reconstruction_rmse": 0.012606,
+              "meets_criteria": false
+            },
+            {
+              "dim": 10,
+              "cum_explained_variance_ratio": 0.964153,
+              "val_retention_rate": 0.817984,
+              "val_reconstruction_rmse": 0.009089,
+              "meets_criteria": true
+            },
+            {
+              "dim": 12,
+              "cum_explained_variance_ratio": 0.980299,
+              "val_retention_rate": 0.881608,
+              "val_reconstruction_rmse": 0.006586,
+              "meets_criteria": true
+            }
+          ],
+          "recommended_dim": 10,
+          "compression_ratio": 0.444444,
+          "acceptance_status": "通过",
+          "test_metrics": {
+            "test_users": 890,
+            "test_retention_rate": 0.81427,
+            "test_reconstruction_rmse": 0.008718,
+            "full_test_fallback_count": 214,
+            "acceptance_status": "通过"
+          },
+          "audit_summary": {
+            "sampled_count": 32,
+            "fallback_candidate_count": 11,
+            "worst_user_id": 5418,
+            "worst_retained_count": 4
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/action/report.json",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/action/audit_samples.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/action/pca_model.joblib"
+          }
+        }
+      ]
+    },
+    {
+      "id": "task_2_2",
+      "name": "任务 2.2：批量降维与近邻验收（10 类）",
+      "direction": "降维",
+      "scale": "批量",
+      "prompt": "请依次对 Action、Adventure、Animation、Comedy、Crime、Drama、Horror、Romance、Sci-Fi、Thriller 这十类偏好用户执行与专项降维完全相同的单类 PCA 降维评估（每次处理一种类型，共执行十次，复用同一画像和全局划分清单）。完成后按类型顺序逐行汇总每类的：拟合/验证/测试三组人数、推荐维数、压缩比例、全测试集保留率、测试重构 RMSE、验收状态、抽查人数、回退候选数、最差抽查用户编号与保留数，并简要分析十类结果差异（异常类型注明原因，不得跳过）。",
+      "expected_tool": "pca_genre_evaluate",
+      "expected_genres": [
+        "Action",
+        "Adventure",
+        "Animation",
+        "Comedy",
+        "Crime",
+        "Drama",
+        "Horror",
+        "Romance",
+        "Sci-Fi",
+        "Thriller"
+      ],
+      "standard": {
+        "status": "completed",
+        "error": null,
+        "duration_ms": 23577,
+        "token_usage": {
+          "prompt_tokens": 330121,
+          "completion_tokens": 1124,
+          "total_tokens": 331245,
+          "llm_requests": 11,
+          "tool_calls_count": 10,
+          "business_tool_calls": 10,
+          "rounds": [
+            {
+              "round": 1,
+              "prompt_tokens": 5252,
+              "completion_tokens": 59,
+              "total_tokens": 5311,
+              "prompt_cache_hit_tokens": 4864,
+              "prompt_cache_miss_tokens": 388
+            },
+            {
+              "round": 2,
+              "prompt_tokens": 10228,
+              "completion_tokens": 42,
+              "total_tokens": 10270,
+              "prompt_cache_hit_tokens": 5248,
+              "prompt_cache_miss_tokens": 4980
+            },
+            {
+              "round": 3,
+              "prompt_tokens": 15175,
+              "completion_tokens": 41,
+              "total_tokens": 15216,
+              "prompt_cache_hit_tokens": 10240,
+              "prompt_cache_miss_tokens": 4935
+            },
+            {
+              "round": 4,
+              "prompt_tokens": 20115,
+              "completion_tokens": 42,
+              "total_tokens": 20157,
+              "prompt_cache_hit_tokens": 15104,
+              "prompt_cache_miss_tokens": 5011
+            },
+            {
+              "round": 5,
+              "prompt_tokens": 25062,
+              "completion_tokens": 42,
+              "total_tokens": 25104,
+              "prompt_cache_hit_tokens": 20096,
+              "prompt_cache_miss_tokens": 4966
+            },
+            {
+              "round": 6,
+              "prompt_tokens": 30018,
+              "completion_tokens": 42,
+              "total_tokens": 30060,
+              "prompt_cache_hit_tokens": 25088,
+              "prompt_cache_miss_tokens": 4930
+            },
+            {
+              "round": 7,
+              "prompt_tokens": 34967,
+              "completion_tokens": 42,
+              "total_tokens": 35009,
+              "prompt_cache_hit_tokens": 29952,
+              "prompt_cache_miss_tokens": 5015
+            },
+            {
+              "round": 8,
+              "prompt_tokens": 39916,
+              "completion_tokens": 42,
+              "total_tokens": 39958,
+              "prompt_cache_hit_tokens": 34944,
+              "prompt_cache_miss_tokens": 4972
+            },
+            {
+              "round": 9,
+              "prompt_tokens": 44849,
+              "completion_tokens": 42,
+              "total_tokens": 44891,
+              "prompt_cache_hit_tokens": 39936,
+              "prompt_cache_miss_tokens": 4913
+            },
+            {
+              "round": 10,
+              "prompt_tokens": 49792,
+              "completion_tokens": 43,
+              "total_tokens": 49835,
+              "prompt_cache_hit_tokens": 44800,
+              "prompt_cache_miss_tokens": 4992
+            },
+            {
+              "round": 11,
+              "prompt_tokens": 54747,
+              "completion_tokens": 687,
+              "total_tokens": 55434,
+              "prompt_cache_hit_tokens": 49664,
+              "prompt_cache_miss_tokens": 5083
+            }
+          ],
+          "prompt_cache_hit_tokens": 279936,
+          "prompt_cache_miss_tokens": 50185
+        },
+        "summary": "十类单类 PCA 评估已全部完成，均复用同一 18 维画像与全局 64/16/20 划分，无异常类型（anomaly 全为 false）。\n\n按类型顺序汇总（拟合/验证/测试人数；推荐维数；压缩比例；全测试集保留率；测试重构 RMSE；验收状态；抽查人数；回退候选数；最差抽查用户与保留数）：\n\nAction：2948/734/890；10；0.444；0.8143；0.00872；通过；32；11；5418 保留 4\nAdventure：2259/551/693；10；0.444；0.8341；0.00802；通过；32；6；4455 保留 5\nAnimation：1066/274/345；10；0.444；0.8591；0.00679；通过；32；3；796 保留 6\nComedy：3361/843/1027；10；0.444；0.7997；0.00928；需复核；32；7；2409 保留 6\nCrime：1905/477/609；10；0.444；0.8304；0.00727；通过；32；4；2964 保留 6\nDrama：3566/874/1115；12；0.333；0.8696；0.00698；通过；32；4；980 保留 6\nHorror：1223/302/387；10；0.444；0.8793；0.00607；通过；32；3；6014 保留 4\nRomance：2479/592/773；10；0.444；0.8301；0.00811；通过；32；7；3505 保留 4\nSci-Fi：2325/599/715；10；0.444；0.8368；0.00774；通过；32；6；5443 保留 5\nThriller：2856/712/895；10；0.444；0.8185；0.00859；通过；32；8；3790 保留 6\n\n差异分析：九类在 10 维即达标，压缩到 44.4%；Drama 在 10 维验证保留率仅 0.7977 未达标，需 12 维（压缩 33.3%），说明其偏好结构更分散。Comedy 虽在 10 维达标，但测试保留率 0.7997 低于阈值，验收为“需复核”，且全测试回退 308 人，是唯一未通过类型。保留率最高为 Horror（0.8793）与 Drama（0.8696），最低为 Comedy；抽查回退候选最多的是 Action（11 人）与 Thriller（8 人），最差用户保留数低至 4（Action 5418、Horror 6014、Romance 3505）。需注意解释方差比例只反映方差保留，不等同信息全保留；抽查仅 32 人，不能据此推断全体分布。",
+        "tools": [
+          "pca_genre_evaluate"
+        ],
+        "tool_calls": [
+          {
+            "id": "call_00_mpRt1qU9puGlkRpxhzIb7542",
+            "name": "pca_genre_evaluate",
+            "arguments": {
+              "genre": "Action"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_00_Tg1yzdfz2TGGfrNHjpER0319",
+            "name": "pca_genre_evaluate",
+            "arguments": {
+              "genre": "Adventure"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_00_wk8xAukN2BurIK0KokSl0835",
+            "name": "pca_genre_evaluate",
+            "arguments": {
+              "genre": "Animation"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_00_c2jzrYlUuPrY4pN9xk7G1038",
+            "name": "pca_genre_evaluate",
+            "arguments": {
+              "genre": "Comedy"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_00_uRFUORDtpsQ2CJY4SQgr1477",
+            "name": "pca_genre_evaluate",
+            "arguments": {
+              "genre": "Crime"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_00_JyPHJpjj0nOi6uK8gNTl6624",
+            "name": "pca_genre_evaluate",
+            "arguments": {
+              "genre": "Drama"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_00_c8AUYvmpkwmrOaOxH9LY3764",
+            "name": "pca_genre_evaluate",
+            "arguments": {
+              "genre": "Horror"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_00_CV3yCj8Q0upxLxTIdsSc2320",
+            "name": "pca_genre_evaluate",
+            "arguments": {
+              "genre": "Romance"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_00_78Hgtp1WzvBLX29e2OrA5802",
+            "name": "pca_genre_evaluate",
+            "arguments": {
+              "genre": "Sci-Fi"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_00_BvDIKU0TPGXC1FJGUar10525",
+            "name": "pca_genre_evaluate",
+            "arguments": {
+              "genre": "Thriller"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          }
+        ],
+        "ptc_executions": []
+      },
+      "ptc": {
+        "status": "completed",
+        "error": null,
+        "duration_ms": 17475,
+        "token_usage": {
+          "prompt_tokens": 13277,
+          "completion_tokens": 928,
+          "total_tokens": 14205,
+          "llm_requests": 2,
+          "tool_calls_count": 1,
+          "business_tool_calls": 10,
+          "rounds": [
+            {
+              "round": 1,
+              "prompt_tokens": 3527,
+              "completion_tokens": 320,
+              "total_tokens": 3847,
+              "prompt_cache_hit_tokens": 3200,
+              "prompt_cache_miss_tokens": 327
+            },
+            {
+              "round": 2,
+              "prompt_tokens": 9750,
+              "completion_tokens": 608,
+              "total_tokens": 10358,
+              "prompt_cache_hit_tokens": 3840,
+              "prompt_cache_miss_tokens": 5910
+            }
+          ],
+          "prompt_cache_hit_tokens": 7040,
+          "prompt_cache_miss_tokens": 6237
+        },
+        "summary": "十类均已执行完成，无异常类型（anomaly 全为 false）。逐类结果如下（拟合/验证/测试人数、推荐维数、压缩比、全测试集保留率、测试RMSE、验收、抽查人数、回退候选、最差用户与保留数）：\n\nAction：2948/734/890，10维，0.444，0.8143，0.00872，通过，32，11，5418 保留4\nAdventure：2259/551/693，10维，0.444，0.8341，0.00802，通过，32，6，4455 保留5\nAnimation：1066/274/345，10维，0.444，0.8591，0.00679，通过，32，3，796 保留6\nComedy：3361/843/1027，10维，0.444，0.7997，0.00928，需复核，32，7，2409 保留6\nCrime：1905/477/609，10维，0.444，0.8304，0.00727，通过，32，4，2964 保留6\nDrama：3566/874/1115，12维，0.333，0.8696，0.00698，通过，32，4，980 保留6\nHorror：1223/302/387，10维，0.444，0.8793，0.00607，通过，32，3，6014 保留4\nRomance：2479/592/773，10维，0.444，0.8301，0.00811，通过，32，7，3505 保留4\nSci-Fi：2325/599/715，10维，0.444，0.8368，0.00774，通过，32，6，5443 保留5\nThriller：2856/712/895，10维，0.444，0.8185，0.00859，通过，32，8，3790 保留6\n\n差异分析：九类在10维即达标（验证集保留率约0.80–0.88），Drama 因10维验证保留率仅0.7977未达阈值，需12维（0.8644），压缩比降至0.333。保留率最高为 Horror（0.879）与 Animation（0.859），最低为 Comedy（0.800），其全测试集回退候选达308人，故验收为“需复核”；Action、Thriller 回退数也偏高（214、234）。抽查中 Action、Horror、Romance 最差用户仅保留4个近邻，属边界个案。注意保留率是方差保留，不等同于全部信息保留。",
+        "tools": [
+          "pca_genre_evaluate"
+        ],
+        "tool_calls": [
+          {
+            "id": "call_00_hrVoRT0LCGp03TA8GyQp2648",
+            "name": "execute_ptc",
+            "arguments": {
+              "code_chars": 892
+            },
+            "status": "completed",
+            "inner_calls_count": 10
+          }
+        ],
+        "ptc_executions": [
+          {
+            "round": 1,
+            "id": "call_00_hrVoRT0LCGp03TA8GyQp2648",
+            "code": "const genres = [\"Action\",\"Adventure\",\"Animation\",\"Comedy\",\"Crime\",\"Drama\",\"Horror\",\"Romance\",\"Sci-Fi\",\"Thriller\"];\nconst out = [];\nfor (const g of genres) {\n  try {\n    const r = await tools.pca_genre_evaluate({ genre: g });\n    out.push({\n      genre: r.genre,\n      split: r.split_counts,\n      anomaly: r.anomaly,\n      anomaly_reason: r.anomaly_reason,\n      recommended_dim: r.recommended_dim,\n      compression_ratio: r.compression_ratio,\n      test_metrics: r.test_metrics,\n      acceptance_status: r.acceptance_status,\n      audit_summary: r.audit_summary,\n      candidates: (r.candidates||[]).map((c:any)=>({dim:c.dim,evr:c.cum_explained_variance_ratio,ret:c.val_retention_rate,rmse:c.val_reconstruction_rmse,ok:c.meets_criteria}))\n    });\n  } catch (e:any) {\n    out.push({ genre: g, error: String(e && e.message ? e.message : e) });\n  }\n}\nconsole.log(JSON.stringify(out, null, 1));",
+            "status": "completed",
+            "exit_code": 0,
+            "stdout": "[\n {\n  \"genre\": \"Action\",\n  \"split\": {\n   \"fit\": 2948,\n   \"val\": 734,\n   \"test\": 890\n  },\n  \"anomaly\": false,\n  \"anomaly_reason\": null,\n  \"recommended_dim\": 10,\n  \"compression_ratio\": 0.444444,\n  \"test_metrics\": {\n   \"test_users\": 890,\n   \"test_retention_rate\": 0.81427,\n   \"test_reconstruction_rmse\": 0.008718,\n   \"full_test_fallback_count\": 214,\n   \"acceptance_status\": \"通过\"\n  },\n  \"acceptance_status\": \"通过\",\n  \"audit_summary\": {\n   \"sampled_count\": 32,\n   \"fallback_candidate_count\": 11,\n   \"worst_user_id\": 5418,\n   \"worst_retained_count\": 4\n  },\n  \"candidates\": [\n   {\n    \"dim\": 2,\n    \"evr\": 0.603497,\n    \"ret\": 0.119482,\n    \"rmse\": 0.029088,\n    \"ok\": false\n   },\n   {\n    \"dim\": 4,\n    \"evr\": 0.760672,\n    \"ret\": 0.354905,\n    \"rmse\": 0.022189,\n    \"ok\": false\n   },\n   {\n    \"dim\": 6,\n    \"evr\": 0.858444,\n    \"ret\": 0.568937,\n    \"rmse\": 0.017266,\n    \"ok\": false\n   },\n   {\n    \"dim\": 8,\n    \"evr\": 0.922843,\n    \"ret\": 0.691008,\n    \"rmse\": 0.012606,\n    \"ok\": false\n   },\n   {\n    \"dim\": 10,\n    \"evr\": 0.964153,\n    \"ret\": 0.817984,\n    \"rmse\": 0.009089,\n    \"ok\": true\n   },\n   {\n    \"dim\": 12,\n    \"evr\": 0.980299,\n    \"ret\": 0.881608,\n    \"rmse\": 0.006586,\n    \"ok\": true\n   }\n  ]\n },\n {\n  \"genre\": \"Adventure\",\n  \"split\": {\n   \"fit\": 2259,\n   \"val\": 551,\n   \"test\": 693\n  },\n  \"anomaly\": false,\n  \"anomaly_reason\": null,\n  \"recommended_dim\": 10,\n  \"compression_ratio\": 0.444444,\n  \"test_metrics\": {\n   \"test_users\": 693,\n   \"test_retention_rate\": 0.834055,\n   \"test_reconstruction_rmse\": 0.008024,\n   \"full_test_fallback_count\": 135,\n   \"acceptance_status\": \"通过\"\n  },\n  \"acceptance_status\": \"通过\",\n  \"audit_summary\": {\n   \"sampled_count\": 32,\n   \"fallback_candidate_count\": 6,\n   \"worst_user_id\": 4455,\n   \"worst_retained_count\": 5\n  },\n  \"candidates\": [\n   {\n    \"dim\": 2,\n    \"evr\": 0.618562,\n    \"ret\": 0.138294,\n    \"rmse\": 0.026336,\n    \"ok\": false\n   },\n   {\n    \"dim\": 4,\n    \"evr\": 0.782336,\n    \"ret\": 0.366243,\n    \"rmse\": 0.019929,\n    \"ok\": false\n   },\n   {\n    \"dim\": 6,\n    \"evr\": 0.880106,\n    \"ret\": 0.58657,\n    \"rmse\": 0.014853,\n    \"ok\": false\n   },\n   {\n    \"dim\": 8,\n    \"evr\": 0.933111,\n    \"ret\": 0.700907,\n    \"rmse\": 0.010631,\n    \"ok\": false\n   },\n   {\n    \"dim\": 10,\n    \"evr\": 0.964859,\n    \"ret\": 0.830309,\n    \"rmse\": 0.008005,\n    \"ok\": true\n   },\n   {\n    \"dim\": 12,\n    \"evr\": 0.981288,\n    \"ret\": 0.885299,\n    \"rmse\": 0.005489,\n    \"ok\": true\n   }\n  ]\n },\n {\n  \"genre\": \"Animation\",\n  \"split\": {\n   \"fit\": 1066,\n   \"val\": 274,\n   \"test\": 345\n  },\n  \"anomaly\": false,\n  \"anomaly_reason\": null,\n  \"recommended_dim\": 10,\n  \"compression_ratio\": 0.444444,\n  \"test_metrics\": {\n   \"test_users\": 345,\n   \"test_retention_rate\": 0.85913,\n   \"test_reconstruction_rmse\": 0.006793,\n   \"full_test_fallback_count\": 49,\n   \"acceptance_status\": \"通过\"\n  },\n  \"acceptance_status\": \"通过\",\n  \"audit_summary\": {\n   \"sampled_count\": 32,\n   \"fallback_candidate_count\": 3,\n   \"worst_user_id\": 796,\n   \"worst_retained_count\": 6\n  },\n  \"candidates\": [\n   {\n    \"dim\": 2,\n    \"evr\": 0.6237,\n    \"ret\": 0.214234,\n    \"rmse\": 0.025919,\n    \"ok\": false\n   },\n   {\n    \"dim\": 4,\n    \"evr\": 0.827442,\n    \"ret\": 0.489416,\n    \"rmse\": 0.017668,\n    \"ok\": false\n   },\n   {\n    \"dim\": 6,\n    \"evr\": 0.905257,\n    \"ret\": 0.668248,\n    \"rmse\": 0.013476,\n    \"ok\": false\n   },\n   {\n    \"dim\": 8,\n    \"evr\": 0.945048,\n    \"ret\": 0.777007,\n    \"rmse\": 0.010247,\n    \"ok\": false\n   },\n   {\n    \"dim\": 10,\n    \"evr\": 0.969916,\n    \"ret\": 0.856934,\n    \"rmse\": 0.007552,\n    \"ok\": true\n   },\n   {\n    \"dim\": 12,\n    \"evr\": 0.985751,\n    \"ret\": 0.916058,\n    \"rmse\": 0.005446,\n    \"ok\": true\n   }\n  ]\n },\n {\n  \"genre\": \"Comedy\",\n  \"split\": {\n   \"fit\": 3361,\n   \"val\": 843,\n   \"test\": 1027\n  },\n  \"anomaly\": false,\n  \"anomaly_reason\": null,\n  \"recommended_dim\": 10,\n  \"compression_ratio\": 0.444444,\n  \"test_metrics\": {\n   \"test_users\": 1027,\n   \"test_retention_rate\": 0.799708,\n   \"test_reconstruction_rmse\": 0.009279,\n   \"full_test_fallback_count\": 308,\n   \"acceptance_status\": \"需复核\"\n  },\n  \"acceptance_status\": \"需复核\",\n  \"audit_summary\": {\n   \"sampled_count\": 32,\n   \"fallback_candidate_count\": 7,\n   \"worst_user_id\": 2409,\n   \"worst_retained_count\": 6\n  },\n  \"candidates\": [\n   {\n    \"dim\": 2,\n    \"evr\": 0.634984,\n    \"ret\": 0.107829,\n    \"rmse\": 0.030167,\n    \"ok\": false\n   },\n   {\n    \"dim\": 4,\n    \"evr\": 0.777512,\n    \"ret\": 0.33962,\n    \"rmse\": 0.0232,\n    \"ok\": false\n   },\n   {\n    \"dim\": 6,\n    \"evr\": 0.879874,\n    \"ret\": 0.537841,\n    \"rmse\": 0.017039,\n    \"ok\": false\n   },\n   {\n    \"dim\": 8,\n    \"evr\": 0.929897,\n    \"ret\": 0.688375,\n    \"rmse\": 0.012537,\n    \"ok\": false\n   },\n   {\n    \"dim\": 10,\n    \"evr\": 0.960814,\n    \"ret\": 0.801186,\n    \"rmse\": 0.009671,\n    \"ok\": true\n   },\n   {\n    \"dim\": 12,\n    \"evr\": 0.97903,\n    \"ret\": 0.866311,\n    \"rmse\": 0.007162,\n    \"ok\": true\n   }\n  ]\n },\n {\n  \"genre\": \"Crime\",\n  \"split\": {\n   \"fit\": 1905,\n   \"val\": 477,\n   \"test\": 609\n  },\n  \"anomaly\": false,\n  \"anomaly_reason\": null,\n  \"recommended_dim\": 10,\n  \"compression_ratio\": 0.444444,\n  \"test_metrics\": {\n   \"test_users\": 609,\n   \"test_retention_rate\": 0.830378,\n   \"test_reconstruction_rmse\": 0.007268,\n   \"full_test_fallback_count\": 141,\n   \"acceptance_status\": \"通过\"\n  },\n  \"acceptance_status\": \"通过\",\n  \"audit_summary\": {\n   \"sampled_count\": 32,\n   \"fallback_candidate_count\": 4,\n   \"worst_user_id\": 2964,\n   \"worst_retained_count\": 6\n  },\n  \"candidates\": [\n   {\n    \"dim\": 2,\n    \"evr\": 0.669742,\n    \"ret\": 0.163941,\n    \"rmse\": 0.024988,\n    \"ok\": false\n   },\n   {\n    \"dim\": 4,\n    \"evr\": 0.815288,\n    \"ret\": 0.397904,\n    \"rmse\": 0.018645,\n    \"ok\": false\n   },\n   {\n    \"dim\": 6,\n    \"evr\": 0.891259,\n    \"ret\": 0.602935,\n    \"rmse\": 0.014736,\n    \"ok\": false\n   },\n   {\n    \"dim\": 8,\n    \"evr\": 0.936695,\n    \"ret\": 0.740461,\n    \"rmse\": 0.010566,\n    \"ok\": false\n   },\n   {\n    \"dim\": 10,\n    \"evr\": 0.967567,\n    \"ret\": 0.824319,\n    \"rmse\": 0.008022,\n    \"ok\": true\n   },\n   {\n    \"dim\": 12,\n    \"evr\": 0.982822,\n    \"ret\": 0.882809,\n    \"rmse\": 0.005648,\n    \"ok\": true\n   }\n  ]\n },\n {\n  \"genre\": \"Drama\",\n  \"split\": {\n   \"fit\": 3566,\n   \"val\": 874,\n   \"test\": 1115\n  },\n  \"anomaly\": false,\n  \"anomaly_reason\": null,\n  \"recommended_dim\": 12,\n  \"compression_ratio\": 0.333333,\n  \"test_metrics\": {\n   \"test_users\": 1115,\n   \"test_retention_rate\": 0.869596,\n   \"test_reconstruction_rmse\": 0.006978,\n   \"full_test_fallback_count\": 118,\n   \"acceptance_status\": \"通过\"\n  },\n  \"acceptance_status\": \"通过\",\n  \"audit_summary\": {\n   \"sampled_count\": 32,\n   \"fallback_candidate_count\": 4,\n   \"worst_user_id\": 980,\n   \"worst_retained_count\": 6\n  },\n  \"candidates\": [\n   {\n    \"dim\": 2,\n    \"evr\": 0.634845,\n    \"ret\": 0.105606,\n    \"rmse\": 0.029419,\n    \"ok\": false\n   },\n   {\n    \"dim\": 4,\n    \"evr\": 0.771601,\n    \"ret\": 0.314416,\n    \"rmse\": 0.023507,\n    \"ok\": false\n   },\n   {\n    \"dim\": 6,\n    \"evr\": 0.871544,\n    \"ret\": 0.538101,\n    \"rmse\": 0.017312,\n    \"ok\": false\n   },\n   {\n    \"dim\": 8,\n    \"evr\": 0.921211,\n    \"ret\": 0.682151,\n    \"rmse\": 0.013288,\n    \"ok\": false\n   },\n   {\n    \"dim\": 10,\n    \"evr\": 0.957233,\n    \"ret\": 0.797712,\n    \"rmse\": 0.010161,\n    \"ok\": false\n   },\n   {\n    \"dim\": 12,\n    \"evr\": 0.976673,\n    \"ret\": 0.864416,\n    \"rmse\": 0.007972,\n    \"ok\": true\n   }\n  ]\n },\n {\n  \"genre\": \"Horror\",\n  \"split\": {\n   \"fit\": 1223,\n   \"val\": 302,\n   \"test\": 387\n  },\n  \"anomaly\": false,\n  \"anomaly_reason\": null,\n  \"recommended_dim\": 10,\n  \"compression_ratio\": 0.444444,\n  \"test_metrics\": {\n   \"test_users\": 387,\n   \"test_retention_rate\": 0.879328,\n   \"test_reconstruction_rmse\": 0.006066,\n   \"full_test_fallback_count\": 34,\n   \"acceptance_status\": \"通过\"\n  },\n  \"acceptance_status\": \"通过\",\n  \"audit_summary\": {\n   \"sampled_count\": 32,\n   \"fallback_candidate_count\": 3,\n   \"worst_user_id\": 6014,\n   \"worst_retained_count\": 4\n  },\n  \"candidates\": [\n   {\n    \"dim\": 2,\n    \"evr\": 0.58005,\n    \"ret\": 0.141391,\n    \"rmse\": 0.026325,\n    \"ok\": false\n   },\n   {\n    \"dim\": 4,\n    \"evr\": 0.823361,\n    \"ret\": 0.434106,\n    \"rmse\": 0.018044,\n    \"ok\": false\n   },\n   {\n    \"dim\": 6,\n    \"evr\": 0.91544,\n    \"ret\": 0.634768,\n    \"rmse\": 0.012556,\n    \"ok\": false\n   },\n   {\n    \"dim\": 8,\n    \"evr\": 0.953693,\n    \"ret\": 0.79106,\n    \"rmse\": 0.00941,\n    \"ok\": false\n   },\n   {\n    \"dim\": 10,\n    \"evr\": 0.975117,\n    \"ret\": 0.877815,\n    \"rmse\": 0.007163,\n    \"ok\": true\n   },\n   {\n    \"dim\": 12,\n    \"evr\": 0.986073,\n    \"ret\": 0.90596,\n    \"rmse\": 0.005778,\n    \"ok\": true\n   }\n  ]\n },\n {\n  \"genre\": \"Romance\",\n  \"split\": {\n   \"fit\": 2479,\n   \"val\": 592,\n   \"test\": 773\n  },\n  \"anomaly\": false,\n  \"anomaly_reason\": null,\n  \"recommended_dim\": 10,\n  \"compression_ratio\": 0.444444,\n  \"test_metrics\": {\n   \"test_users\": 773,\n   \"test_retention_rate\": 0.830142,\n   \"test_reconstruction_rmse\": 0.008105,\n   \"full_test_fallback_count\": 170,\n   \"acceptance_status\": \"通过\"\n  },\n  \"acceptance_status\": \"通过\",\n  \"audit_summary\": {\n   \"sampled_count\": 32,\n   \"fallback_candidate_count\": 7,\n   \"worst_user_id\": 3505,\n   \"worst_retained_count\": 4\n  },\n  \"candidates\": [\n   {\n    \"dim\": 2,\n    \"evr\": 0.682499,\n    \"ret\": 0.140372,\n    \"rmse\": 0.024992,\n    \"ok\": false\n   },\n   {\n    \"dim\": 4,\n    \"evr\": 0.828778,\n    \"ret\": 0.383446,\n    \"rmse\": 0.018718,\n    \"ok\": false\n   },\n   {\n    \"dim\": 6,\n    \"evr\": 0.908087,\n    \"ret\": 0.589189,\n    \"rmse\": 0.01374,\n    \"ok\": false\n   },\n   {\n    \"dim\": 8,\n    \"evr\": 0.943849,\n    \"ret\": 0.726689,\n    \"rmse\": 0.010864,\n    \"ok\": false\n   },\n   {\n    \"dim\": 10,\n    \"evr\": 0.968913,\n    \"ret\": 0.825169,\n    \"rmse\": 0.007953,\n    \"ok\": true\n   },\n   {\n    \"dim\": 12,\n    \"evr\": 0.984641,\n    \"ret\": 0.882264,\n    \"rmse\": 0.00586,\n    \"ok\": true\n   }\n  ]\n },\n {\n  \"genre\": \"Sci-Fi\",\n  \"split\": {\n   \"fit\": 2325,\n   \"val\": 599,\n   \"test\": 715\n  },\n  \"anomaly\": false,\n  \"anomaly_reason\": null,\n  \"recommended_dim\": 10,\n  \"compression_ratio\": 0.444444,\n  \"test_metrics\": {\n   \"test_users\": 715,\n   \"test_retention_rate\": 0.836783,\n   \"test_reconstruction_rmse\": 0.007743,\n   \"full_test_fallback_count\": 141,\n   \"acceptance_status\": \"通过\"\n  },\n  \"acceptance_status\": \"通过\",\n  \"audit_summary\": {\n   \"sampled_count\": 32,\n   \"fallback_candidate_count\": 6,\n   \"worst_user_id\": 5443,\n   \"worst_retained_count\": 5\n  },\n  \"candidates\": [\n   {\n    \"dim\": 2,\n    \"evr\": 0.607194,\n    \"ret\": 0.126711,\n    \"rmse\": 0.028932,\n    \"ok\": false\n   },\n   {\n    \"dim\": 4,\n    \"evr\": 0.786052,\n    \"ret\": 0.36778,\n    \"rmse\": 0.021121,\n    \"ok\": false\n   },\n   {\n    \"dim\": 6,\n    \"evr\": 0.888176,\n    \"ret\": 0.551419,\n    \"rmse\": 0.014775,\n    \"ok\": false\n   },\n   {\n    \"dim\": 8,\n    \"evr\": 0.937663,\n    \"ret\": 0.695659,\n    \"rmse\": 0.011133,\n    \"ok\": false\n   },\n   {\n    \"dim\": 10,\n    \"evr\": 0.969015,\n    \"ret\": 0.828381,\n    \"rmse\": 0.008462,\n    \"ok\": true\n   },\n   {\n    \"dim\": 12,\n    \"evr\": 0.983322,\n    \"ret\": 0.881302,\n    \"rmse\": 0.006079,\n    \"ok\": true\n   }\n  ]\n },\n {\n  \"genre\": \"Thriller\",\n  \"split\": {\n   \"fit\": 2856,\n   \"val\": 712,\n   \"test\": 895\n  },\n  \"anomaly\": false,\n  \"anomaly_reason\": null,\n  \"recommended_dim\": 10,\n  \"compression_ratio\": 0.444444,\n  \"test_metrics\": {\n   \"test_users\": 895,\n   \"test_retention_rate\": 0.818547,\n   \"test_reconstruction_rmse\": 0.008591,\n   \"full_test_fallback_count\": 234,\n   \"acceptance_status\": \"通过\"\n  },\n  \"acceptance_status\": \"通过\",\n  \"audit_summary\": {\n   \"sampled_count\": 32,\n   \"fallback_candidate_count\": 8,\n   \"worst_user_id\": 3790,\n   \"worst_retained_count\": 6\n  },\n  \"candidates\": [\n   {\n    \"dim\": 2,\n    \"evr\": 0.594264,\n    \"ret\": 0.115449,\n    \"rmse\": 0.029403,\n    \"ok\": false\n   },\n   {\n    \"dim\": 4,\n    \"evr\": 0.764309,\n    \"ret\": 0.340449,\n    \"rmse\": 0.022031,\n    \"ok\": false\n   },\n   {\n    \"dim\": 6,\n    \"evr\": 0.864057,\n    \"ret\": 0.535534,\n    \"rmse\": 0.01649,\n    \"ok\": false\n   },\n   {\n    \"dim\": 8,\n    \"evr\": 0.928686,\n    \"ret\": 0.707163,\n    \"rmse\": 0.011685,\n    \"ok\": false\n   },\n   {\n    \"dim\": 10,\n    \"evr\": 0.962118,\n    \"ret\": 0.818258,\n    \"rmse\": 0.008852,\n    \"ok\": true\n   },\n   {\n    \"dim\": 12,\n    \"evr\": 0.980389,\n    \"ret\": 0.863202,\n    \"rmse\": 0.006535,\n    \"ok\": true\n   }\n  ]\n }\n]",
+            "stderr": "",
+            "duration_ms": 13834,
+            "inner_calls": [
+              {
+                "id": "ptc-call-1",
+                "name": "pca_genre_evaluate",
+                "arguments": {
+                  "genre": "Action"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-2",
+                "name": "pca_genre_evaluate",
+                "arguments": {
+                  "genre": "Adventure"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-3",
+                "name": "pca_genre_evaluate",
+                "arguments": {
+                  "genre": "Animation"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-4",
+                "name": "pca_genre_evaluate",
+                "arguments": {
+                  "genre": "Comedy"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-5",
+                "name": "pca_genre_evaluate",
+                "arguments": {
+                  "genre": "Crime"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-6",
+                "name": "pca_genre_evaluate",
+                "arguments": {
+                  "genre": "Drama"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-7",
+                "name": "pca_genre_evaluate",
+                "arguments": {
+                  "genre": "Horror"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-8",
+                "name": "pca_genre_evaluate",
+                "arguments": {
+                  "genre": "Romance"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-9",
+                "name": "pca_genre_evaluate",
+                "arguments": {
+                  "genre": "Sci-Fi"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-10",
+                "name": "pca_genre_evaluate",
+                "arguments": {
+                  "genre": "Thriller"
+                },
+                "status": "completed"
+              }
+            ]
+          }
+        ]
+      },
+      "comparison": {
+        "standard_total_tokens": 331245,
+        "ptc_total_tokens": 14205,
+        "token_savings": 317040,
+        "token_savings_ratio": 0.957116,
+        "standard_prompt_tokens": 330121,
+        "ptc_prompt_tokens": 13277,
+        "standard_completion_tokens": 1124,
+        "ptc_completion_tokens": 928,
+        "standard_llm_requests": 11,
+        "ptc_llm_requests": 2,
+        "standard_business_calls": 10,
+        "ptc_business_calls": 10
+      },
+      "consistency": {
+        "consistent": true,
+        "std_call_count": 10,
+        "ptc_call_count": 10,
+        "expected_call_count": 10,
+        "std_genres_order": [
+          "Action",
+          "Adventure",
+          "Animation",
+          "Comedy",
+          "Crime",
+          "Drama",
+          "Horror",
+          "Romance",
+          "Sci-Fi",
+          "Thriller"
+        ],
+        "ptc_genres_order": [
+          "Action",
+          "Adventure",
+          "Animation",
+          "Comedy",
+          "Crime",
+          "Drama",
+          "Horror",
+          "Romance",
+          "Sci-Fi",
+          "Thriller"
+        ],
+        "missing_std": [],
+        "missing_ptc": [],
+        "metric_mismatches": []
+      },
+      "data_results": [
+        {
+          "tool": "pca_genre_evaluate",
+          "genre": "Action",
+          "split_counts": {
+            "fit": 2948,
+            "val": 734,
+            "test": 890
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "dim": 2,
+              "cum_explained_variance_ratio": 0.603497,
+              "val_retention_rate": 0.119482,
+              "val_reconstruction_rmse": 0.029088,
+              "meets_criteria": false
+            },
+            {
+              "dim": 4,
+              "cum_explained_variance_ratio": 0.760672,
+              "val_retention_rate": 0.354905,
+              "val_reconstruction_rmse": 0.022189,
+              "meets_criteria": false
+            },
+            {
+              "dim": 6,
+              "cum_explained_variance_ratio": 0.858444,
+              "val_retention_rate": 0.568937,
+              "val_reconstruction_rmse": 0.017266,
+              "meets_criteria": false
+            },
+            {
+              "dim": 8,
+              "cum_explained_variance_ratio": 0.922843,
+              "val_retention_rate": 0.691008,
+              "val_reconstruction_rmse": 0.012606,
+              "meets_criteria": false
+            },
+            {
+              "dim": 10,
+              "cum_explained_variance_ratio": 0.964153,
+              "val_retention_rate": 0.817984,
+              "val_reconstruction_rmse": 0.009089,
+              "meets_criteria": true
+            },
+            {
+              "dim": 12,
+              "cum_explained_variance_ratio": 0.980299,
+              "val_retention_rate": 0.881608,
+              "val_reconstruction_rmse": 0.006586,
+              "meets_criteria": true
+            }
+          ],
+          "recommended_dim": 10,
+          "compression_ratio": 0.444444,
+          "acceptance_status": "通过",
+          "test_metrics": {
+            "test_users": 890,
+            "test_retention_rate": 0.81427,
+            "test_reconstruction_rmse": 0.008718,
+            "full_test_fallback_count": 214,
+            "acceptance_status": "通过"
+          },
+          "audit_summary": {
+            "sampled_count": 32,
+            "fallback_candidate_count": 11,
+            "worst_user_id": 5418,
+            "worst_retained_count": 4
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/action/report.json",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/action/audit_samples.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/action/pca_model.joblib"
+          }
+        },
+        {
+          "tool": "pca_genre_evaluate",
+          "genre": "Adventure",
+          "split_counts": {
+            "fit": 2259,
+            "val": 551,
+            "test": 693
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "dim": 2,
+              "cum_explained_variance_ratio": 0.618562,
+              "val_retention_rate": 0.138294,
+              "val_reconstruction_rmse": 0.026336,
+              "meets_criteria": false
+            },
+            {
+              "dim": 4,
+              "cum_explained_variance_ratio": 0.782336,
+              "val_retention_rate": 0.366243,
+              "val_reconstruction_rmse": 0.019929,
+              "meets_criteria": false
+            },
+            {
+              "dim": 6,
+              "cum_explained_variance_ratio": 0.880106,
+              "val_retention_rate": 0.58657,
+              "val_reconstruction_rmse": 0.014853,
+              "meets_criteria": false
+            },
+            {
+              "dim": 8,
+              "cum_explained_variance_ratio": 0.933111,
+              "val_retention_rate": 0.700907,
+              "val_reconstruction_rmse": 0.010631,
+              "meets_criteria": false
+            },
+            {
+              "dim": 10,
+              "cum_explained_variance_ratio": 0.964859,
+              "val_retention_rate": 0.830309,
+              "val_reconstruction_rmse": 0.008005,
+              "meets_criteria": true
+            },
+            {
+              "dim": 12,
+              "cum_explained_variance_ratio": 0.981288,
+              "val_retention_rate": 0.885299,
+              "val_reconstruction_rmse": 0.005489,
+              "meets_criteria": true
+            }
+          ],
+          "recommended_dim": 10,
+          "compression_ratio": 0.444444,
+          "acceptance_status": "通过",
+          "test_metrics": {
+            "test_users": 693,
+            "test_retention_rate": 0.834055,
+            "test_reconstruction_rmse": 0.008024,
+            "full_test_fallback_count": 135,
+            "acceptance_status": "通过"
+          },
+          "audit_summary": {
+            "sampled_count": 32,
+            "fallback_candidate_count": 6,
+            "worst_user_id": 4455,
+            "worst_retained_count": 5
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/adventure/report.json",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/adventure/audit_samples.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/adventure/pca_model.joblib"
+          }
+        },
+        {
+          "tool": "pca_genre_evaluate",
+          "genre": "Animation",
+          "split_counts": {
+            "fit": 1066,
+            "val": 274,
+            "test": 345
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "dim": 2,
+              "cum_explained_variance_ratio": 0.6237,
+              "val_retention_rate": 0.214234,
+              "val_reconstruction_rmse": 0.025919,
+              "meets_criteria": false
+            },
+            {
+              "dim": 4,
+              "cum_explained_variance_ratio": 0.827442,
+              "val_retention_rate": 0.489416,
+              "val_reconstruction_rmse": 0.017668,
+              "meets_criteria": false
+            },
+            {
+              "dim": 6,
+              "cum_explained_variance_ratio": 0.905257,
+              "val_retention_rate": 0.668248,
+              "val_reconstruction_rmse": 0.013476,
+              "meets_criteria": false
+            },
+            {
+              "dim": 8,
+              "cum_explained_variance_ratio": 0.945048,
+              "val_retention_rate": 0.777007,
+              "val_reconstruction_rmse": 0.010247,
+              "meets_criteria": false
+            },
+            {
+              "dim": 10,
+              "cum_explained_variance_ratio": 0.969916,
+              "val_retention_rate": 0.856934,
+              "val_reconstruction_rmse": 0.007552,
+              "meets_criteria": true
+            },
+            {
+              "dim": 12,
+              "cum_explained_variance_ratio": 0.985751,
+              "val_retention_rate": 0.916058,
+              "val_reconstruction_rmse": 0.005446,
+              "meets_criteria": true
+            }
+          ],
+          "recommended_dim": 10,
+          "compression_ratio": 0.444444,
+          "acceptance_status": "通过",
+          "test_metrics": {
+            "test_users": 345,
+            "test_retention_rate": 0.85913,
+            "test_reconstruction_rmse": 0.006793,
+            "full_test_fallback_count": 49,
+            "acceptance_status": "通过"
+          },
+          "audit_summary": {
+            "sampled_count": 32,
+            "fallback_candidate_count": 3,
+            "worst_user_id": 796,
+            "worst_retained_count": 6
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/animation/report.json",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/animation/audit_samples.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/animation/pca_model.joblib"
+          }
+        },
+        {
+          "tool": "pca_genre_evaluate",
+          "genre": "Comedy",
+          "split_counts": {
+            "fit": 3361,
+            "val": 843,
+            "test": 1027
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "dim": 2,
+              "cum_explained_variance_ratio": 0.634984,
+              "val_retention_rate": 0.107829,
+              "val_reconstruction_rmse": 0.030167,
+              "meets_criteria": false
+            },
+            {
+              "dim": 4,
+              "cum_explained_variance_ratio": 0.777512,
+              "val_retention_rate": 0.33962,
+              "val_reconstruction_rmse": 0.0232,
+              "meets_criteria": false
+            },
+            {
+              "dim": 6,
+              "cum_explained_variance_ratio": 0.879874,
+              "val_retention_rate": 0.537841,
+              "val_reconstruction_rmse": 0.017039,
+              "meets_criteria": false
+            },
+            {
+              "dim": 8,
+              "cum_explained_variance_ratio": 0.929897,
+              "val_retention_rate": 0.688375,
+              "val_reconstruction_rmse": 0.012537,
+              "meets_criteria": false
+            },
+            {
+              "dim": 10,
+              "cum_explained_variance_ratio": 0.960814,
+              "val_retention_rate": 0.801186,
+              "val_reconstruction_rmse": 0.009671,
+              "meets_criteria": true
+            },
+            {
+              "dim": 12,
+              "cum_explained_variance_ratio": 0.97903,
+              "val_retention_rate": 0.866311,
+              "val_reconstruction_rmse": 0.007162,
+              "meets_criteria": true
+            }
+          ],
+          "recommended_dim": 10,
+          "compression_ratio": 0.444444,
+          "acceptance_status": "需复核",
+          "test_metrics": {
+            "test_users": 1027,
+            "test_retention_rate": 0.799708,
+            "test_reconstruction_rmse": 0.009279,
+            "full_test_fallback_count": 308,
+            "acceptance_status": "需复核"
+          },
+          "audit_summary": {
+            "sampled_count": 32,
+            "fallback_candidate_count": 7,
+            "worst_user_id": 2409,
+            "worst_retained_count": 6
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/comedy/report.json",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/comedy/audit_samples.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/comedy/pca_model.joblib"
+          }
+        },
+        {
+          "tool": "pca_genre_evaluate",
+          "genre": "Crime",
+          "split_counts": {
+            "fit": 1905,
+            "val": 477,
+            "test": 609
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "dim": 2,
+              "cum_explained_variance_ratio": 0.669742,
+              "val_retention_rate": 0.163941,
+              "val_reconstruction_rmse": 0.024988,
+              "meets_criteria": false
+            },
+            {
+              "dim": 4,
+              "cum_explained_variance_ratio": 0.815288,
+              "val_retention_rate": 0.397904,
+              "val_reconstruction_rmse": 0.018645,
+              "meets_criteria": false
+            },
+            {
+              "dim": 6,
+              "cum_explained_variance_ratio": 0.891259,
+              "val_retention_rate": 0.602935,
+              "val_reconstruction_rmse": 0.014736,
+              "meets_criteria": false
+            },
+            {
+              "dim": 8,
+              "cum_explained_variance_ratio": 0.936695,
+              "val_retention_rate": 0.740461,
+              "val_reconstruction_rmse": 0.010566,
+              "meets_criteria": false
+            },
+            {
+              "dim": 10,
+              "cum_explained_variance_ratio": 0.967567,
+              "val_retention_rate": 0.824319,
+              "val_reconstruction_rmse": 0.008022,
+              "meets_criteria": true
+            },
+            {
+              "dim": 12,
+              "cum_explained_variance_ratio": 0.982822,
+              "val_retention_rate": 0.882809,
+              "val_reconstruction_rmse": 0.005648,
+              "meets_criteria": true
+            }
+          ],
+          "recommended_dim": 10,
+          "compression_ratio": 0.444444,
+          "acceptance_status": "通过",
+          "test_metrics": {
+            "test_users": 609,
+            "test_retention_rate": 0.830378,
+            "test_reconstruction_rmse": 0.007268,
+            "full_test_fallback_count": 141,
+            "acceptance_status": "通过"
+          },
+          "audit_summary": {
+            "sampled_count": 32,
+            "fallback_candidate_count": 4,
+            "worst_user_id": 2964,
+            "worst_retained_count": 6
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/crime/report.json",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/crime/audit_samples.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/crime/pca_model.joblib"
+          }
+        },
+        {
+          "tool": "pca_genre_evaluate",
+          "genre": "Drama",
+          "split_counts": {
+            "fit": 3566,
+            "val": 874,
+            "test": 1115
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "dim": 2,
+              "cum_explained_variance_ratio": 0.634845,
+              "val_retention_rate": 0.105606,
+              "val_reconstruction_rmse": 0.029419,
+              "meets_criteria": false
+            },
+            {
+              "dim": 4,
+              "cum_explained_variance_ratio": 0.771601,
+              "val_retention_rate": 0.314416,
+              "val_reconstruction_rmse": 0.023507,
+              "meets_criteria": false
+            },
+            {
+              "dim": 6,
+              "cum_explained_variance_ratio": 0.871544,
+              "val_retention_rate": 0.538101,
+              "val_reconstruction_rmse": 0.017312,
+              "meets_criteria": false
+            },
+            {
+              "dim": 8,
+              "cum_explained_variance_ratio": 0.921211,
+              "val_retention_rate": 0.682151,
+              "val_reconstruction_rmse": 0.013288,
+              "meets_criteria": false
+            },
+            {
+              "dim": 10,
+              "cum_explained_variance_ratio": 0.957233,
+              "val_retention_rate": 0.797712,
+              "val_reconstruction_rmse": 0.010161,
+              "meets_criteria": false
+            },
+            {
+              "dim": 12,
+              "cum_explained_variance_ratio": 0.976673,
+              "val_retention_rate": 0.864416,
+              "val_reconstruction_rmse": 0.007972,
+              "meets_criteria": true
+            }
+          ],
+          "recommended_dim": 12,
+          "compression_ratio": 0.333333,
+          "acceptance_status": "通过",
+          "test_metrics": {
+            "test_users": 1115,
+            "test_retention_rate": 0.869596,
+            "test_reconstruction_rmse": 0.006978,
+            "full_test_fallback_count": 118,
+            "acceptance_status": "通过"
+          },
+          "audit_summary": {
+            "sampled_count": 32,
+            "fallback_candidate_count": 4,
+            "worst_user_id": 980,
+            "worst_retained_count": 6
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/drama/report.json",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/drama/audit_samples.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/drama/pca_model.joblib"
+          }
+        },
+        {
+          "tool": "pca_genre_evaluate",
+          "genre": "Horror",
+          "split_counts": {
+            "fit": 1223,
+            "val": 302,
+            "test": 387
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "dim": 2,
+              "cum_explained_variance_ratio": 0.58005,
+              "val_retention_rate": 0.141391,
+              "val_reconstruction_rmse": 0.026325,
+              "meets_criteria": false
+            },
+            {
+              "dim": 4,
+              "cum_explained_variance_ratio": 0.823361,
+              "val_retention_rate": 0.434106,
+              "val_reconstruction_rmse": 0.018044,
+              "meets_criteria": false
+            },
+            {
+              "dim": 6,
+              "cum_explained_variance_ratio": 0.91544,
+              "val_retention_rate": 0.634768,
+              "val_reconstruction_rmse": 0.012556,
+              "meets_criteria": false
+            },
+            {
+              "dim": 8,
+              "cum_explained_variance_ratio": 0.953693,
+              "val_retention_rate": 0.79106,
+              "val_reconstruction_rmse": 0.00941,
+              "meets_criteria": false
+            },
+            {
+              "dim": 10,
+              "cum_explained_variance_ratio": 0.975117,
+              "val_retention_rate": 0.877815,
+              "val_reconstruction_rmse": 0.007163,
+              "meets_criteria": true
+            },
+            {
+              "dim": 12,
+              "cum_explained_variance_ratio": 0.986073,
+              "val_retention_rate": 0.90596,
+              "val_reconstruction_rmse": 0.005778,
+              "meets_criteria": true
+            }
+          ],
+          "recommended_dim": 10,
+          "compression_ratio": 0.444444,
+          "acceptance_status": "通过",
+          "test_metrics": {
+            "test_users": 387,
+            "test_retention_rate": 0.879328,
+            "test_reconstruction_rmse": 0.006066,
+            "full_test_fallback_count": 34,
+            "acceptance_status": "通过"
+          },
+          "audit_summary": {
+            "sampled_count": 32,
+            "fallback_candidate_count": 3,
+            "worst_user_id": 6014,
+            "worst_retained_count": 4
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/horror/report.json",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/horror/audit_samples.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/horror/pca_model.joblib"
+          }
+        },
+        {
+          "tool": "pca_genre_evaluate",
+          "genre": "Romance",
+          "split_counts": {
+            "fit": 2479,
+            "val": 592,
+            "test": 773
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "dim": 2,
+              "cum_explained_variance_ratio": 0.682499,
+              "val_retention_rate": 0.140372,
+              "val_reconstruction_rmse": 0.024992,
+              "meets_criteria": false
+            },
+            {
+              "dim": 4,
+              "cum_explained_variance_ratio": 0.828778,
+              "val_retention_rate": 0.383446,
+              "val_reconstruction_rmse": 0.018718,
+              "meets_criteria": false
+            },
+            {
+              "dim": 6,
+              "cum_explained_variance_ratio": 0.908087,
+              "val_retention_rate": 0.589189,
+              "val_reconstruction_rmse": 0.01374,
+              "meets_criteria": false
+            },
+            {
+              "dim": 8,
+              "cum_explained_variance_ratio": 0.943849,
+              "val_retention_rate": 0.726689,
+              "val_reconstruction_rmse": 0.010864,
+              "meets_criteria": false
+            },
+            {
+              "dim": 10,
+              "cum_explained_variance_ratio": 0.968913,
+              "val_retention_rate": 0.825169,
+              "val_reconstruction_rmse": 0.007953,
+              "meets_criteria": true
+            },
+            {
+              "dim": 12,
+              "cum_explained_variance_ratio": 0.984641,
+              "val_retention_rate": 0.882264,
+              "val_reconstruction_rmse": 0.00586,
+              "meets_criteria": true
+            }
+          ],
+          "recommended_dim": 10,
+          "compression_ratio": 0.444444,
+          "acceptance_status": "通过",
+          "test_metrics": {
+            "test_users": 773,
+            "test_retention_rate": 0.830142,
+            "test_reconstruction_rmse": 0.008105,
+            "full_test_fallback_count": 170,
+            "acceptance_status": "通过"
+          },
+          "audit_summary": {
+            "sampled_count": 32,
+            "fallback_candidate_count": 7,
+            "worst_user_id": 3505,
+            "worst_retained_count": 4
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/romance/report.json",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/romance/audit_samples.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/romance/pca_model.joblib"
+          }
+        },
+        {
+          "tool": "pca_genre_evaluate",
+          "genre": "Sci-Fi",
+          "split_counts": {
+            "fit": 2325,
+            "val": 599,
+            "test": 715
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "dim": 2,
+              "cum_explained_variance_ratio": 0.607194,
+              "val_retention_rate": 0.126711,
+              "val_reconstruction_rmse": 0.028932,
+              "meets_criteria": false
+            },
+            {
+              "dim": 4,
+              "cum_explained_variance_ratio": 0.786052,
+              "val_retention_rate": 0.36778,
+              "val_reconstruction_rmse": 0.021121,
+              "meets_criteria": false
+            },
+            {
+              "dim": 6,
+              "cum_explained_variance_ratio": 0.888176,
+              "val_retention_rate": 0.551419,
+              "val_reconstruction_rmse": 0.014775,
+              "meets_criteria": false
+            },
+            {
+              "dim": 8,
+              "cum_explained_variance_ratio": 0.937663,
+              "val_retention_rate": 0.695659,
+              "val_reconstruction_rmse": 0.011133,
+              "meets_criteria": false
+            },
+            {
+              "dim": 10,
+              "cum_explained_variance_ratio": 0.969015,
+              "val_retention_rate": 0.828381,
+              "val_reconstruction_rmse": 0.008462,
+              "meets_criteria": true
+            },
+            {
+              "dim": 12,
+              "cum_explained_variance_ratio": 0.983322,
+              "val_retention_rate": 0.881302,
+              "val_reconstruction_rmse": 0.006079,
+              "meets_criteria": true
+            }
+          ],
+          "recommended_dim": 10,
+          "compression_ratio": 0.444444,
+          "acceptance_status": "通过",
+          "test_metrics": {
+            "test_users": 715,
+            "test_retention_rate": 0.836783,
+            "test_reconstruction_rmse": 0.007743,
+            "full_test_fallback_count": 141,
+            "acceptance_status": "通过"
+          },
+          "audit_summary": {
+            "sampled_count": 32,
+            "fallback_candidate_count": 6,
+            "worst_user_id": 5443,
+            "worst_retained_count": 5
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/sci-fi/report.json",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/sci-fi/audit_samples.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/sci-fi/pca_model.joblib"
+          }
+        },
+        {
+          "tool": "pca_genre_evaluate",
+          "genre": "Thriller",
+          "split_counts": {
+            "fit": 2856,
+            "val": 712,
+            "test": 895
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "dim": 2,
+              "cum_explained_variance_ratio": 0.594264,
+              "val_retention_rate": 0.115449,
+              "val_reconstruction_rmse": 0.029403,
+              "meets_criteria": false
+            },
+            {
+              "dim": 4,
+              "cum_explained_variance_ratio": 0.764309,
+              "val_retention_rate": 0.340449,
+              "val_reconstruction_rmse": 0.022031,
+              "meets_criteria": false
+            },
+            {
+              "dim": 6,
+              "cum_explained_variance_ratio": 0.864057,
+              "val_retention_rate": 0.535534,
+              "val_reconstruction_rmse": 0.01649,
+              "meets_criteria": false
+            },
+            {
+              "dim": 8,
+              "cum_explained_variance_ratio": 0.928686,
+              "val_retention_rate": 0.707163,
+              "val_reconstruction_rmse": 0.011685,
+              "meets_criteria": false
+            },
+            {
+              "dim": 10,
+              "cum_explained_variance_ratio": 0.962118,
+              "val_retention_rate": 0.818258,
+              "val_reconstruction_rmse": 0.008852,
+              "meets_criteria": true
+            },
+            {
+              "dim": 12,
+              "cum_explained_variance_ratio": 0.980389,
+              "val_retention_rate": 0.863202,
+              "val_reconstruction_rmse": 0.006535,
+              "meets_criteria": true
+            }
+          ],
+          "recommended_dim": 10,
+          "compression_ratio": 0.444444,
+          "acceptance_status": "通过",
+          "test_metrics": {
+            "test_users": 895,
+            "test_retention_rate": 0.818547,
+            "test_reconstruction_rmse": 0.008591,
+            "full_test_fallback_count": 234,
+            "acceptance_status": "通过"
+          },
+          "audit_summary": {
+            "sampled_count": 32,
+            "fallback_candidate_count": 8,
+            "worst_user_id": 3790,
+            "worst_retained_count": 6
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/thriller/report.json",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/thriller/audit_samples.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/pca/thriller/pca_model.joblib"
+          }
+        }
+      ]
+    },
+    {
+      "id": "task_3_1",
+      "name": "任务 3.1：专项聚类（Action）",
+      "direction": "聚类",
+      "scale": "专项",
+      "prompt": "请对动作片（Action）偏好用户执行专项 K-Means 聚类与边界用户核查：复用截至 T1 的 18 维高分占比画像与全局 64/16/20 划分，筛选 Action 高分次数不少于 5 的用户，评估候选簇数 K=2、3、4、5、6 并按验证集平均轮廓系数选 K，完成测试集评价、各群体偏好描述与最多 32 人等距边界抽查。请完整汇报：拟合/验证/测试三组人数、各候选 K 的验证轮廓系数、选定 K、测试集平均轮廓系数与平均平方簇心距离、各簇人数/占比及拟合簇心权重前三的类型和权重，以及抽查人数、需核查人数（个人轮廓系数<0）、最差抽查用户编号及其轮廓系数。",
+      "expected_tool": "kmeans_genre_evaluate",
+      "expected_genres": [
+        "Action"
+      ],
+      "standard": {
+        "status": "completed",
+        "error": null,
+        "duration_ms": 4585,
+        "token_usage": {
+          "prompt_tokens": 13025,
+          "completion_tokens": 372,
+          "total_tokens": 13397,
+          "llm_requests": 2,
+          "tool_calls_count": 1,
+          "business_tool_calls": 1,
+          "rounds": [
+            {
+              "round": 1,
+              "prompt_tokens": 5284,
+              "completion_tokens": 41,
+              "total_tokens": 5325,
+              "prompt_cache_hit_tokens": 4864,
+              "prompt_cache_miss_tokens": 420
+            },
+            {
+              "round": 2,
+              "prompt_tokens": 7741,
+              "completion_tokens": 331,
+              "total_tokens": 8072,
+              "prompt_cache_hit_tokens": 5248,
+              "prompt_cache_miss_tokens": 2493
+            }
+          ],
+          "prompt_cache_hit_tokens": 10112,
+          "prompt_cache_miss_tokens": 2913
+        },
+        "summary": "Action 偏好用户专项 K-Means 已完成，数据版本 ml-1m-clean-v1，画像截至 T1，沿用全局 64/16/20 划分：拟合 2948 人、验证 734 人、测试 890 人，无异常标记。\n\n候选 K 的验证集平均轮廓系数为：K=2 时 0.2580，K=3 时 0.1903，K=4 时 0.1650，K=5 时 0.1605，K=6 时 0.1658，因此选定 K=2。测试集平均轮廓系数 0.2461，平均平方簇心距离 0.0253。\n\n两个簇的测试集分布与拟合簇心权重前三类型：\n簇 0：476 人，占 53.5%；Drama 0.2325、Comedy 0.1832、Action 0.0896。\n簇 1：414 人，占 46.5%；Action 0.1816、Sci-Fi 0.1162、Drama 0.1152。可见簇 1 更偏动作与科幻，簇 0 以剧情、喜剧为主。\n\n等距抽查 32 人，其中 3 人个人轮廓系数小于 0 需核查（用户 720、2454、3554）；最差为用户 2454，轮廓系数 -0.0234。测试集整体有 56 人需复核，说明两簇边界存在一定重叠。",
+        "tools": [
+          "kmeans_genre_evaluate"
+        ],
+        "tool_calls": [
+          {
+            "id": "call_00_3DRPpmPWF2ah9hhr2r7e0965",
+            "name": "kmeans_genre_evaluate",
+            "arguments": {
+              "genre": "Action"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          }
+        ],
+        "ptc_executions": []
+      },
+      "ptc": {
+        "status": "completed",
+        "error": null,
+        "duration_ms": 4706,
+        "token_usage": {
+          "prompt_tokens": 10021,
+          "completion_tokens": 408,
+          "total_tokens": 10429,
+          "llm_requests": 2,
+          "tool_calls_count": 1,
+          "business_tool_calls": 1,
+          "rounds": [
+            {
+              "round": 1,
+              "prompt_tokens": 3559,
+              "completion_tokens": 76,
+              "total_tokens": 3635,
+              "prompt_cache_hit_tokens": 3200,
+              "prompt_cache_miss_tokens": 359
+            },
+            {
+              "round": 2,
+              "prompt_tokens": 6462,
+              "completion_tokens": 332,
+              "total_tokens": 6794,
+              "prompt_cache_hit_tokens": 3584,
+              "prompt_cache_miss_tokens": 2878
+            }
+          ],
+          "prompt_cache_hit_tokens": 6784,
+          "prompt_cache_miss_tokens": 3237
+        },
+        "summary": "Action 偏好用户专项 K-Means 已完成（数据版本 ml-1m-clean-v1-20260930T142636Z-939659b5，画像截至 T1，沿用全局 64/16/20 划分）。拟合 2948 人、验证 734 人、测试 890 人，未触发异常。\n\n候选 K 的验证集平均轮廓系数：K=2 为 0.2580，K=3 为 0.1903，K=4 为 0.1650，K=5 为 0.1605，K=6 为 0.1658，因此选定 K=2。测试集平均轮廓系数 0.2461，平均平方簇心距离 0.0253。\n\n两个簇的测试集分布与拟合簇心权重前三类型：簇 0 有 476 人（53.5%），Drama 0.232、Comedy 0.183、Action 0.090；簇 1 有 414 人（46.5%），Action 0.182、Sci-Fi 0.116、Drama 0.115。可见簇 1 是动作偏好更集中的群体，簇 0 更偏剧情与喜剧。\n\n等距抽查 32 人，其中 3 人个人轮廓系数小于 0 需核查；最差为 UserID 2454，轮廓系数 -0.0234。全测试集另有 56 人需复核，说明两簇边界存在一定重叠。",
+        "tools": [
+          "kmeans_genre_evaluate"
+        ],
+        "tool_calls": [
+          {
+            "id": "call_00_nLZZRdWhG6rgEBBoj6yo9992",
+            "name": "execute_ptc",
+            "arguments": {
+              "code_chars": 121
+            },
+            "status": "completed",
+            "inner_calls_count": 1
+          }
+        ],
+        "ptc_executions": [
+          {
+            "round": 1,
+            "id": "call_00_nLZZRdWhG6rgEBBoj6yo9992",
+            "code": "const r = await tools.kmeans_genre_evaluate({ genre: \"Action\" });\nconsole.log(JSON.stringify(r, null, 1).slice(0, 6000));",
+            "status": "completed",
+            "exit_code": 0,
+            "stdout": "{\n \"status\": \"completed\",\n \"genre\": \"Action\",\n \"clean_task_id\": \"20260930T142636Z-939659b5\",\n \"data_version\": \"ml-1m-clean-v1-20260930T142636Z-939659b5\",\n \"T1\": \"2002-08-04T23:40:58Z\",\n \"global_split_file\": \"/runtime/iteration4/20260930T142636Z-939659b5/global_split.json\",\n \"split_counts\": {\n  \"fit\": 2948,\n  \"val\": 734,\n  \"test\": 890\n },\n \"kmeans_params\": {\n  \"init\": \"k-means++\",\n  \"random_state\": 42,\n  \"n_init\": 20,\n  \"max_iter\": 300,\n  \"tol\": 0.0001,\n  \"algorithm\": \"lloyd\"\n },\n \"anomaly\": false,\n \"anomaly_reason\": null,\n \"candidates\": [\n  {\n   \"k\": 2,\n   \"valid\": true,\n   \"val_unique_clusters\": 2,\n   \"val_silhouette\": 0.257996\n  },\n  {\n   \"k\": 3,\n   \"valid\": true,\n   \"val_unique_clusters\": 3,\n   \"val_silhouette\": 0.19031\n  },\n  {\n   \"k\": 4,\n   \"valid\": true,\n   \"val_unique_clusters\": 4,\n   \"val_silhouette\": 0.165047\n  },\n  {\n   \"k\": 5,\n   \"valid\": true,\n   \"val_unique_clusters\": 5,\n   \"val_silhouette\": 0.160516\n  },\n  {\n   \"k\": 6,\n   \"valid\": true,\n   \"val_unique_clusters\": 6,\n   \"val_silhouette\": 0.165815\n  }\n ],\n \"selected_k\": 2,\n \"val_silhouette\": 0.257996,\n \"test_metrics\": {\n  \"test_users\": 890,\n  \"test_silhouette\": 0.246072,\n  \"test_mean_sq_centroid_distance\": 0.025253,\n  \"full_test_needs_review_count\": 56\n },\n \"clusters\": [\n  {\n   \"cluster\": 0,\n   \"test_users\": 476,\n   \"test_ratio\": 0.534831,\n   \"top_genres\": [\n    {\n     \"genre\": \"Drama\",\n     \"weight\": 0.23246\n    },\n    {\n     \"genre\": \"Comedy\",\n     \"weight\": 0.183194\n    },\n    {\n     \"genre\": \"Action\",\n     \"weight\": 0.089599\n    }\n   ]\n  },\n  {\n   \"cluster\": 1,\n   \"test_users\": 414,\n   \"test_ratio\": 0.465169,\n   \"top_genres\": [\n    {\n     \"genre\": \"Action\",\n     \"weight\": 0.181632\n    },\n    {\n     \"genre\": \"Sci-Fi\",\n     \"weight\": 0.116221\n    },\n    {\n     \"genre\": \"Drama\",\n     \"weight\": 0.115202\n    }\n   ]\n  }\n ],\n \"audit_summary\": {\n  \"sampled_count\": 32,\n  \"needs_review_count\": 3,\n  \"worst_user_id\": 2454,\n  \"worst_silhouette\": -0.023423\n },\n \"audit_samples\": [\n  {\n   \"user_id\": 3,\n   \"cluster\": 1,\n   \"centroid_distance\": 0.211014,\n   \"silhouette\": 0.168074,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 189,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.151114,\n   \"silhouette\": 0.284054,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 375,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.300654,\n   \"silhouette\": 0.285163,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 564,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.21624,\n   \"silhouette\": 0.22924,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 720,\n   \"cluster\": 1,\n   \"centroid_distance\": 0.141709,\n   \"silhouette\": -0.017461,\n   \"needs_review\": true,\n   \"status\": \"需核查\"\n  },\n  {\n   \"user_id\": 893,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.194062,\n   \"silhouette\": 0.098029,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 1116,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.338591,\n   \"silhouette\": 0.221394,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 1260,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.090594,\n   \"silhouette\": 0.350299,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 1481,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.225774,\n   \"silhouette\": 0.104927,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 1632,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.094438,\n   \"silhouette\": 0.37909,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 1840,\n   \"cluster\": 1,\n   \"centroid_distance\": 0.186175,\n   \"silhouette\": 0.227471,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 2014,\n   \"cluster\": 1,\n   \"centroid_distance\": 0.143404,\n   \"silhouette\": 0.087831,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 2247,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.119384,\n   \"silhouette\": 0.44415,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 2454,\n   \"cluster\": 1,\n   \"centroid_distance\": 0.138987,\n   \"silhouette\": -0.023423,\n   \"needs_review\": true,\n   \"status\": \"需核查\"\n  },\n  {\n   \"user_id\": 2625,\n   \"cluster\": 1,\n   \"centroid_distance\": 0.273146,\n   \"silhouette\": 0.173785,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 2807,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.155345,\n   \"silhouette\": 0.431438,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 2995,\n   \"cluster\": 1,\n   \"centroid_distance\": 0.103256,\n   \"silhouette\": 0.329548,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 3142,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.122804,\n   \"silhouette\": 0.421242,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 3348,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.284043,\n   \"silhouette\": 0.153465,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 3554,\n   \"cluster\": 1,\n   \"centroid_distance\": 0.193874,\n   \"silhouette\": -0.005159,\n   \"needs_review\": true,\n   \"status\": \"需核查\"\n  },\n  {\n   \"user_id\": 3729,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.088619,\n   \"silhouette\": 0.291244,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 3916,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.063682,\n   \"silhouette\": 0.355714,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 4088,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.076933,\n   \"silhouette\": 0.462018,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 4371,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.243942,\n   \"silhouette\": 0.246279,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 4561,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.135682,\n   \"silhouette\": 0.254531,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 4809,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.084099,\n   \"silhouette\": 0.3834,\n   \"needs_review\": false,\n   \"status\": \"正常\"\n  },\n  {\n   \"user_id\": 5019,\n   \"cluster\": 0,\n   \"centroid_distance\": 0.110747,\n   \"silhouette\": 0.324939,\n   \"needs_review\":",
+            "stderr": "",
+            "duration_ms": 2310,
+            "inner_calls": [
+              {
+                "id": "ptc-call-1",
+                "name": "kmeans_genre_evaluate",
+                "arguments": {
+                  "genre": "Action"
+                },
+                "status": "completed"
+              }
+            ]
+          }
+        ]
+      },
+      "comparison": {
+        "standard_total_tokens": 13397,
+        "ptc_total_tokens": 10429,
+        "token_savings": 2968,
+        "token_savings_ratio": 0.221542,
+        "standard_prompt_tokens": 13025,
+        "ptc_prompt_tokens": 10021,
+        "standard_completion_tokens": 372,
+        "ptc_completion_tokens": 408,
+        "standard_llm_requests": 2,
+        "ptc_llm_requests": 2,
+        "standard_business_calls": 1,
+        "ptc_business_calls": 1
+      },
+      "consistency": {
+        "consistent": true,
+        "std_call_count": 1,
+        "ptc_call_count": 1,
+        "expected_call_count": 1,
+        "std_genres_order": [
+          "Action"
+        ],
+        "ptc_genres_order": [
+          "Action"
+        ],
+        "missing_std": [],
+        "missing_ptc": [],
+        "metric_mismatches": []
+      },
+      "data_results": [
+        {
+          "tool": "kmeans_genre_evaluate",
+          "genre": "Action",
+          "split_counts": {
+            "fit": 2948,
+            "val": 734,
+            "test": 890
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "k": 2,
+              "valid": true,
+              "val_unique_clusters": 2,
+              "val_silhouette": 0.257996
+            },
+            {
+              "k": 3,
+              "valid": true,
+              "val_unique_clusters": 3,
+              "val_silhouette": 0.19031
+            },
+            {
+              "k": 4,
+              "valid": true,
+              "val_unique_clusters": 4,
+              "val_silhouette": 0.165047
+            },
+            {
+              "k": 5,
+              "valid": true,
+              "val_unique_clusters": 5,
+              "val_silhouette": 0.160516
+            },
+            {
+              "k": 6,
+              "valid": true,
+              "val_unique_clusters": 6,
+              "val_silhouette": 0.165815
+            }
+          ],
+          "selected_k": 2,
+          "val_silhouette": 0.257996,
+          "test_metrics": {
+            "test_users": 890,
+            "test_silhouette": 0.246072,
+            "test_mean_sq_centroid_distance": 0.025253,
+            "full_test_needs_review_count": 56
+          },
+          "clusters": [
+            {
+              "cluster": 0,
+              "test_users": 476,
+              "test_ratio": 0.534831,
+              "top_genres": [
+                {
+                  "genre": "Drama",
+                  "weight": 0.23246
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.183194
+                },
+                {
+                  "genre": "Action",
+                  "weight": 0.089599
+                }
+              ]
+            },
+            {
+              "cluster": 1,
+              "test_users": 414,
+              "test_ratio": 0.465169,
+              "top_genres": [
+                {
+                  "genre": "Action",
+                  "weight": 0.181632
+                },
+                {
+                  "genre": "Sci-Fi",
+                  "weight": 0.116221
+                },
+                {
+                  "genre": "Drama",
+                  "weight": 0.115202
+                }
+              ]
+            }
+          ],
+          "audit_summary": {
+            "sampled_count": 32,
+            "needs_review_count": 3,
+            "worst_user_id": 2454,
+            "worst_silhouette": -0.023423
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/action/report.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/action/kmeans_model.joblib",
+            "assignments_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/action/assignments.csv",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/action/audit_samples.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "task_3_2",
+      "name": "任务 3.2：批量聚类与核查汇总（10 类）",
+      "direction": "聚类",
+      "scale": "批量",
+      "prompt": "请依次对 Action、Adventure、Animation、Comedy、Crime、Drama、Horror、Romance、Sci-Fi、Thriller 这十类偏好用户执行与专项聚类完全相同的单类 K-Means 聚类与边界用户核查（每次处理一种类型，共执行十次，复用同一画像和全局划分清单）。完成后按类型顺序逐行汇总每类的：拟合/验证/测试人数、选定 K、验证平均轮廓系数、测试平均轮廓系数、测试平均平方簇心距离、需核查人数、抽查人数、最差抽查用户编号及其轮廓系数，并简要比较十类用户的聚类表现差异（异常类型注明原因，不得跳过）。",
+      "expected_tool": "kmeans_genre_evaluate",
+      "expected_genres": [
+        "Action",
+        "Adventure",
+        "Animation",
+        "Comedy",
+        "Crime",
+        "Drama",
+        "Horror",
+        "Romance",
+        "Sci-Fi",
+        "Thriller"
+      ],
+      "standard": {
+        "status": "completed",
+        "error": null,
+        "duration_ms": 24747,
+        "token_usage": {
+          "prompt_tokens": 35406,
+          "completion_tokens": 954,
+          "total_tokens": 36360,
+          "llm_requests": 2,
+          "tool_calls_count": 10,
+          "business_tool_calls": 10,
+          "rounds": [
+            {
+              "round": 1,
+              "prompt_tokens": 5253,
+              "completion_tokens": 356,
+              "total_tokens": 5609,
+              "prompt_cache_hit_tokens": 4992,
+              "prompt_cache_miss_tokens": 261
+            },
+            {
+              "round": 2,
+              "prompt_tokens": 30153,
+              "completion_tokens": 598,
+              "total_tokens": 30751,
+              "prompt_cache_hit_tokens": 5504,
+              "prompt_cache_miss_tokens": 24649
+            }
+          ],
+          "prompt_cache_hit_tokens": 10496,
+          "prompt_cache_miss_tokens": 24910
+        },
+        "summary": "十类均已完成，全部 anomaly=false（无异常类型，故无异常原因需注明）。逐类汇总如下（拟合/验证/测试人数、K、验证轮廓、测试轮廓、测试平均平方簇心距离、需核查人数、抽查人数、最差抽查用户及轮廓）：\n\nAction：2948/734/890，K=2，0.2580/0.2461，0.0253，56，32，2454，-0.0234\nAdventure：2259/551/693，K=2，0.2775/0.2671，0.0222，17，32，720，0.0407\nAnimation：1066/274/345，K=4，0.2318/0.2383，0.0133，39，32，4578，-0.1281\nComedy：3361/843/1027，K=3，0.2284/0.2397，0.0250，63，32，5424，-0.0604\nCrime：1905/477/609，K=2，0.2478/0.2544，0.0212，23，32，5443，0.0654\nDrama：3566/874/1115，K=2，0.2258/0.2261，0.0311，15，32，796，-0.0156\nHorror：1223/302/387，K=3，0.2812/0.2743，0.0175，18，32，5359，-0.0880\nRomance：2479/592/773，K=3，0.2395/0.2407，0.0222，44，32，5090，-0.0117\nSci-Fi：2325/599/715，K=2，0.2646/0.2717，0.0234，29，32，2226，-0.0285\nThriller：2856/712/895，K=2，0.2572/0.2565，0.0264，36，32，1903，-0.0145\n\n比较：Horror、Adventure、Sci-Fi 分离度最好（验证轮廓约0.26–0.28），Drama 最弱（0.226）且簇心距离最大（0.0311），说明其偏好画像更分散。Animation 是唯一选到 K=4 的类型，但抽查最差用户 4578 轮廓 -0.1281，边界最不稳定；Comedy 需核查人数最多（63）。多数类型选 K=2，仅 Animation、Comedy、Horror、Romance 选 K=3。",
+        "tools": [
+          "kmeans_genre_evaluate"
+        ],
+        "tool_calls": [
+          {
+            "id": "call_00_lwdfqHrRli2iaWMi9vH85942",
+            "name": "kmeans_genre_evaluate",
+            "arguments": {
+              "genre": "Action"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_01_lcVp2TlC1kzdfUsjMzko4819",
+            "name": "kmeans_genre_evaluate",
+            "arguments": {
+              "genre": "Adventure"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_02_MK12c8pvgwTds28dpSQn1255",
+            "name": "kmeans_genre_evaluate",
+            "arguments": {
+              "genre": "Animation"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_03_S1lu1GUnu6gxGBBEm27S1080",
+            "name": "kmeans_genre_evaluate",
+            "arguments": {
+              "genre": "Comedy"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_04_gFeaLdso2kE1kCZ8lEvY4565",
+            "name": "kmeans_genre_evaluate",
+            "arguments": {
+              "genre": "Crime"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_05_R4MlZPVkcGqvK2akwNXG5584",
+            "name": "kmeans_genre_evaluate",
+            "arguments": {
+              "genre": "Drama"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_06_pmhXojmTTt7l3YYn4jzo2851",
+            "name": "kmeans_genre_evaluate",
+            "arguments": {
+              "genre": "Horror"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_07_QbGHBOwo56XMxhv9jEHn9716",
+            "name": "kmeans_genre_evaluate",
+            "arguments": {
+              "genre": "Romance"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_08_HXUXog89lyoarCKcQfyu9080",
+            "name": "kmeans_genre_evaluate",
+            "arguments": {
+              "genre": "Sci-Fi"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          },
+          {
+            "id": "call_09_RXqAcep5DQvfzpzJkeZI9294",
+            "name": "kmeans_genre_evaluate",
+            "arguments": {
+              "genre": "Thriller"
+            },
+            "status": "completed",
+            "inner_calls_count": null
+          }
+        ],
+        "ptc_executions": []
+      },
+      "ptc": {
+        "status": "completed",
+        "error": null,
+        "duration_ms": 26075,
+        "token_usage": {
+          "prompt_tokens": 12534,
+          "completion_tokens": 888,
+          "total_tokens": 13422,
+          "llm_requests": 2,
+          "tool_calls_count": 1,
+          "business_tool_calls": 10,
+          "rounds": [
+            {
+              "round": 1,
+              "prompt_tokens": 3528,
+              "completion_tokens": 264,
+              "total_tokens": 3792,
+              "prompt_cache_hit_tokens": 3200,
+              "prompt_cache_miss_tokens": 328
+            },
+            {
+              "round": 2,
+              "prompt_tokens": 9006,
+              "completion_tokens": 624,
+              "total_tokens": 9630,
+              "prompt_cache_hit_tokens": 3712,
+              "prompt_cache_miss_tokens": 5294
+            }
+          ],
+          "prompt_cache_hit_tokens": 6912,
+          "prompt_cache_miss_tokens": 5622
+        },
+        "summary": "十类均已执行完成，全部无异常（anomaly=false，无异常原因）。逐行汇总如下（拟合/验证/测试人数、K、验证轮廓、测试轮廓、测试平均平方簇心距离、需核查人数、抽查人数、最差抽查用户及轮廓）：\n\nAction：2948/734/890，K=2，0.2580，0.2461，0.0253，56，32，用户2454，-0.0234\nAdventure：2259/551/693，K=2，0.2775，0.2671，0.0222，17，32，用户720，0.0407\nAnimation：1066/274/345，K=4，0.2318，0.2383，0.0133，39，32，用户4578，-0.1281\nComedy：3361/843/1027，K=3，0.2284，0.2397，0.0250，63，32，用户5424，-0.0604\nCrime：1905/477/609，K=2，0.2478，0.2544，0.0212，23，32，用户5443，0.0654\nDrama：3566/874/1115，K=2，0.2258，0.2261，0.0311，15，32，用户796，-0.0156\nHorror：1223/302/387，K=3，0.2812，0.2743，0.0175，18，32，用户5359，-0.0880\nRomance：2479/592/773，K=3，0.2395，0.2407，0.0222，44，32，用户5090，-0.0117\nSci-Fi：2325/599/715，K=2，0.2646，0.2717，0.0234，29，32，用户2226，-0.0285\nThriller：2856/712/895，K=2，0.2572，0.2565，0.0264，36，32，用户1903，-0.0145\n\n比较：Horror、Adventure、Sci-Fi 的验证与测试轮廓最高（约0.26–0.28），簇结构最清晰；Drama 最低（约0.226）且平方簇心距离最大（0.0311），说明其偏好分布更分散。Animation 与 Comedy 选到较多簇（K=4、3），但测试轮廓仅约0.24，且抽查最差用户轮廓为负（-0.128、-0.060），边界用户更明显；需核查人数以 Comedy（63）、Action（56）最多。所有类型验证与测试轮廓接近，未见明显过拟合。",
+        "tools": [
+          "kmeans_genre_evaluate"
+        ],
+        "tool_calls": [
+          {
+            "id": "call_00_acJ2tjtWP9JhunivDNxx5344",
+            "name": "execute_ptc",
+            "arguments": {
+              "code_chars": 703
+            },
+            "status": "completed",
+            "inner_calls_count": 10
+          }
+        ],
+        "ptc_executions": [
+          {
+            "round": 1,
+            "id": "call_00_acJ2tjtWP9JhunivDNxx5344",
+            "code": "const genres = [\"Action\",\"Adventure\",\"Animation\",\"Comedy\",\"Crime\",\"Drama\",\"Horror\",\"Romance\",\"Sci-Fi\",\"Thriller\"];\nconst out = [];\nfor (const g of genres) {\n  try {\n    const r = await tools.kmeans_genre_evaluate({ genre: g });\n    out.push({\n      genre: r.genre,\n      split: r.split_counts,\n      anomaly: r.anomaly,\n      anomaly_reason: r.anomaly_reason,\n      candidates: r.candidates,\n      selected_k: r.selected_k,\n      val_silhouette: r.val_silhouette,\n      test_metrics: r.test_metrics,\n      clusters: r.clusters,\n      audit_summary: r.audit_summary\n    });\n  } catch (e) {\n    out.push({ genre: g, error: String(e && e.message ? e.message : e) });\n  }\n}\nconsole.log(JSON.stringify(out));",
+            "status": "completed",
+            "exit_code": 0,
+            "stdout": "[{\"genre\":\"Action\",\"split\":{\"fit\":2948,\"val\":734,\"test\":890},\"anomaly\":false,\"anomaly_reason\":null,\"candidates\":[{\"k\":2,\"valid\":true,\"val_unique_clusters\":2,\"val_silhouette\":0.257996},{\"k\":3,\"valid\":true,\"val_unique_clusters\":3,\"val_silhouette\":0.19031},{\"k\":4,\"valid\":true,\"val_unique_clusters\":4,\"val_silhouette\":0.165047},{\"k\":5,\"valid\":true,\"val_unique_clusters\":5,\"val_silhouette\":0.160516},{\"k\":6,\"valid\":true,\"val_unique_clusters\":6,\"val_silhouette\":0.165815}],\"selected_k\":2,\"val_silhouette\":0.257996,\"test_metrics\":{\"test_users\":890,\"test_silhouette\":0.246072,\"test_mean_sq_centroid_distance\":0.025253,\"full_test_needs_review_count\":56},\"clusters\":[{\"cluster\":0,\"test_users\":476,\"test_ratio\":0.534831,\"top_genres\":[{\"genre\":\"Drama\",\"weight\":0.23246},{\"genre\":\"Comedy\",\"weight\":0.183194},{\"genre\":\"Action\",\"weight\":0.089599}]},{\"cluster\":1,\"test_users\":414,\"test_ratio\":0.465169,\"top_genres\":[{\"genre\":\"Action\",\"weight\":0.181632},{\"genre\":\"Sci-Fi\",\"weight\":0.116221},{\"genre\":\"Drama\",\"weight\":0.115202}]}],\"audit_summary\":{\"sampled_count\":32,\"needs_review_count\":3,\"worst_user_id\":2454,\"worst_silhouette\":-0.023423}},{\"genre\":\"Adventure\",\"split\":{\"fit\":2259,\"val\":551,\"test\":693},\"anomaly\":false,\"anomaly_reason\":null,\"candidates\":[{\"k\":2,\"valid\":true,\"val_unique_clusters\":2,\"val_silhouette\":0.277491},{\"k\":3,\"valid\":true,\"val_unique_clusters\":3,\"val_silhouette\":0.21555},{\"k\":4,\"valid\":true,\"val_unique_clusters\":4,\"val_silhouette\":0.181315},{\"k\":5,\"valid\":true,\"val_unique_clusters\":5,\"val_silhouette\":0.201796},{\"k\":6,\"valid\":true,\"val_unique_clusters\":6,\"val_silhouette\":0.182302}],\"selected_k\":2,\"val_silhouette\":0.277491,\"test_metrics\":{\"test_users\":693,\"test_silhouette\":0.267083,\"test_mean_sq_centroid_distance\":0.022189,\"full_test_needs_review_count\":17},\"clusters\":[{\"cluster\":0,\"test_users\":403,\"test_ratio\":0.58153,\"top_genres\":[{\"genre\":\"Drama\",\"weight\":0.205588},{\"genre\":\"Comedy\",\"weight\":0.182463},{\"genre\":\"Action\",\"weight\":0.093911}]},{\"cluster\":1,\"test_users\":290,\"test_ratio\":0.41847,\"top_genres\":[{\"genre\":\"Action\",\"weight\":0.190303},{\"genre\":\"Sci-Fi\",\"weight\":0.12901},{\"genre\":\"Drama\",\"weight\":0.108004}]}],\"audit_summary\":{\"sampled_count\":32,\"needs_review_count\":0,\"worst_user_id\":720,\"worst_silhouette\":0.040692}},{\"genre\":\"Animation\",\"split\":{\"fit\":1066,\"val\":274,\"test\":345},\"anomaly\":false,\"anomaly_reason\":null,\"candidates\":[{\"k\":2,\"valid\":true,\"val_unique_clusters\":2,\"val_silhouette\":0.208345},{\"k\":3,\"valid\":true,\"val_unique_clusters\":3,\"val_silhouette\":0.220206},{\"k\":4,\"valid\":true,\"val_unique_clusters\":4,\"val_silhouette\":0.231847},{\"k\":5,\"valid\":true,\"val_unique_clusters\":5,\"val_silhouette\":0.165597},{\"k\":6,\"valid\":true,\"val_unique_clusters\":6,\"val_silhouette\":0.155869}],\"selected_k\":4,\"val_silhouette\":0.231847,\"test_metrics\":{\"test_users\":345,\"test_silhouette\":0.238322,\"test_mean_sq_centroid_distance\":0.01329,\"full_test_needs_review_count\":39},\"clusters\":[{\"cluster\":0,\"test_users\":36,\"test_ratio\":0.104348,\"top_genres\":[{\"genre\":\"Comedy\",\"weight\":0.308757},{\"genre\":\"Drama\",\"weight\":0.146506},{\"genre\":\"Romance\",\"weight\":0.096614}]},{\"cluster\":1,\"test_users\":139,\"test_ratio\":0.402899,\"top_genres\":[{\"genre\":\"Action\",\"weight\":0.148343},{\"genre\":\"Comedy\",\"weight\":0.143338},{\"genre\":\"Drama\",\"weight\":0.119785}]},{\"cluster\":2,\"test_users\":141,\"test_ratio\":0.408696,\"top_genres\":[{\"genre\":\"Drama\",\"weight\":0.237545},{\"genre\":\"Comedy\",\"weight\":0.169136},{\"genre\":\"Thriller\",\"weight\":0.081581}]},{\"cluster\":3,\"test_users\":29,\"test_ratio\":0.084058,\"top_genres\":[{\"genre\":\"Comedy\",\"weight\":0.163},{\"genre\":\"Children's\",\"weight\":0.156418},{\"genre\":\"Animation\",\"weight\":0.115813}]}],\"audit_summary\":{\"sampled_count\":32,\"needs_review_count\":4,\"worst_user_id\":4578,\"worst_silhouette\":-0.1281}},{\"genre\":\"Comedy\",\"split\":{\"fit\":3361,\"val\":843,\"test\":1027},\"anomaly\":false,\"anomaly_reason\":null,\"candidates\":[{\"k\":2,\"valid\":true,\"val_unique_clusters\":2,\"val_silhouette\":0.216282},{\"k\":3,\"valid\":true,\"val_unique_clusters\":3,\"val_silhouette\":0.228372},{\"k\":4,\"valid\":true,\"val_unique_clusters\":4,\"val_silhouette\":0.175438},{\"k\":5,\"valid\":true,\"val_unique_clusters\":5,\"val_silhouette\":0.159927},{\"k\":6,\"valid\":true,\"val_unique_clusters\":6,\"val_silhouette\":0.15985}],\"selected_k\":3,\"val_silhouette\":0.228372,\"test_metrics\":{\"test_users\":1027,\"test_silhouette\":0.239687,\"test_mean_sq_centroid_distance\":0.025033,\"full_test_needs_review_count\":63},\"clusters\":[{\"cluster\":0,\"test_users\":421,\"test_ratio\":0.409932,\"top_genres\":[{\"genre\":\"Drama\",\"weight\":0.284663},{\"genre\":\"Comedy\",\"weight\":0.164739},{\"genre\":\"Thriller\",\"weight\":0.08635}]},{\"cluster\":1,\"test_users\":434,\"test_ratio\":0.42259,\"top_genres\":[{\"genre\":\"Action\",\"weight\":0.159134},{\"genre\":\"Comedy\",\"weight\":0.131772},{\"genre\":\"Drama\",\"weight\":0.126531}]},{\"cluster\":2,\"test_users\":172,\"test_ratio\":0.167478,\"top_genres\":[{\"genre\":\"Comedy\",\"weight\":0.339042},{\"genre\":\"Drama\",\"weight\":0.156155},{\"genre\":\"Romance\",\"weight\":0.108374}]}],\"audit_summary\":{\"sampled_count\":32,\"needs_review_count\":2,\"worst_user_id\":5424,\"worst_silhouette\":-0.060427}},{\"genre\":\"Crime\",\"split\":{\"fit\":1905,\"val\":477,\"test\":609},\"anomaly\":false,\"anomaly_reason\":null,\"candidates\":[{\"k\":2,\"valid\":true,\"val_unique_clusters\":2,\"val_silhouette\":0.247761},{\"k\":3,\"valid\":true,\"val_unique_clusters\":3,\"val_silhouette\":0.177724},{\"k\":4,\"valid\":true,\"val_unique_clusters\":4,\"val_silhouette\":0.176107},{\"k\":5,\"valid\":true,\"val_unique_clusters\":5,\"val_silhouette\":0.16157},{\"k\":6,\"valid\":true,\"val_unique_clusters\":6,\"val_silhouette\":0.165816}],\"selected_k\":2,\"val_silhouette\":0.247761,\"test_metrics\":{\"test_users\":609,\"test_silhouette\":0.254448,\"test_mean_sq_centroid_distance\":0.021203,\"full_test_needs_review_count\":23},\"clusters\":[{\"cluster\":0,\"test_users\":331,\"test_ratio\":0.543514,\"top_genres\":[{\"genre\":\"Drama\",\"weight\":0.263928},{\"genre\":\"Comedy\",\"weight\":0.177535},{\"genre\":\"Thriller\",\"weight\":0.084145}]},{\"cluster\":1,\"test_users\":278,\"test_ratio\":0.456486,\"top_genres\":[{\"genre\":\"Action\",\"weight\":0.164686},{\"genre\":\"Drama\",\"weight\":0.133584},{\"genre\":\"Comedy\",\"weight\":0.128293}]}],\"audit_summary\":{\"sampled_count\":32,\"needs_review_count\":0,\"worst_user_id\":5443,\"worst_silhouette\":0.065414}},{\"genre\":\"Drama\",\"split\":{\"fit\":3566,\"val\":874,\"test\":1115},\"anomaly\":false,\"anomaly_reason\":null,\"candidates\":[{\"k\":2,\"valid\":true,\"val_unique_clusters\":2,\"val_silhouette\":0.225784},{\"k\":3,\"valid\":true,\"val_unique_clusters\":3,\"val_silhouette\":0.216143},{\"k\":4,\"valid\":true,\"val_unique_clusters\":4,\"val_silhouette\":0.18272},{\"k\":5,\"valid\":true,\"val_unique_clusters\":5,\"val_silhouette\":0.153411},{\"k\":6,\"valid\":true,\"val_unique_clusters\":6,\"val_silhouette\":0.162264}],\"selected_k\":2,\"val_silhouette\":0.225784,\"test_metrics\":{\"test_users\":1115,\"test_silhouette\":0.226114,\"test_mean_sq_centroid_distance\":0.031137,\"full_test_needs_review_count\":15},\"clusters\":[{\"cluster\":0,\"test_users\":595,\"test_ratio\":0.533632,\"top_genres\":[{\"genre\":\"Drama\",\"weight\":0.265465},{\"genre\":\"Comedy\",\"weight\":0.206849},{\"genre\":\"Romance\",\"weight\":0.09117}]},{\"cluster\":1,\"test_users\":520,\"test_ratio\":0.466368,\"top_genres\":[{\"genre\":\"Action\",\"weight\":0.159442},{\"genre\":\"Drama\",\"weight\":0.140009},{\"genre\":\"Comedy\",\"weight\":0.119627}]}],\"audit_summary\":{\"sampled_count\":32,\"needs_review_count\":2,\"worst_user_id\":796,\"worst_silhouette\":-0.015635}},{\"genre\":\"Horror\",\"split\":{\"fit\":1223,\"val\":302,\"test\":387},\"anomaly\":false,\"anomaly_reason\":null,\"candidates\":[{\"k\":2,\"valid\":true,\"val_unique_clusters\":2,\"val_silhouette\":0.277813},{\"k\":3,\"valid\":true,\"val_unique_clusters\":3,\"val_silhouette\":0.281225},{\"k\":4,\"valid\":true,\"val_unique_clusters\":4,\"val_silhouette\":0.185484},{\"k\":5,\"valid\":true,\"val_unique_clusters\":5,\"val_silhouette\":0.172826},{\"k\":6,\"valid\":true,\"val_unique_clusters\":6,\"val_silhouette\":0.184898}],\"selected_k\":3,\"val_silhouette\":0.281225,\"test_metrics\":{\"test_users\":387,\"test_silhouette\":0.274323,\"test_mean_sq_centroid_distance\":0.017517,\"full_test_needs_review_count\":18},\"clusters\":[{\"cluster\":0,\"test_users\":213,\"test_ratio\":0.550388,\"top_genres\":[{\"genre\":\"Drama\",\"weight\":0.213687},{\"genre\":\"Comedy\",\"weight\":0.179229},{\"genre\":\"Action\",\"weight\":0.089552}]},{\"cluster\":1,\"test_users\":21,\"test_ratio\":0.054264,\"top_genres\":[{\"genre\":\"Horror\",\"weight\":0.347001},{\"genre\":\"Thriller\",\"weight\":0.129526},{\"genre\":\"Sci-Fi\",\"weight\":0.09747}]},{\"cluster\":2,\"test_users\":153,\"test_ratio\":0.395349,\"top_genres\":[{\"genre\":\"Action\",\"weight\":0.171407},{\"genre\":\"Sci-Fi\",\"weight\":0.123057},{\"genre\":\"Comedy\",\"weight\":0.112569}]}],\"audit_summary\":{\"sampled_count\":32,\"needs_review_count\":2,\"worst_user_id\":5359,\"worst_silhouette\":-0.088033}},{\"genre\":\"Romance\",\"split\":{\"fit\":2479,\"val\":592,\"test\":773},\"anomaly\":false,\"anomaly_reason\":null,\"candidates\":[{\"k\":2,\"valid\":true,\"val_unique_clusters\":2,\"val_silhouette\":0.227571},{\"k\":3,\"valid\":true,\"val_unique_clusters\":3,\"val_silhouette\":0.239481},{\"k\":4,\"valid\":true,\"val_unique_clusters\":4,\"val_silhouette\":0.188266},{\"k\":5,\"valid\":true,\"val_unique_clusters\":5,\"val_silhouette\":0.176819},{\"k\":6,\"valid\":true,\"val_unique_clusters\":6,\"val_silhouette\":0.188358}],\"selected_k\":3,\"val_silhouette\":0.239481,\"test_metrics\":{\"test_users\":773,\"test_silhouette\":0.240661,\"test_mean_sq_centroid_distance\":0.022245,\"full_test_needs_review_count\":44},\"clusters\":[{\"cluster\":0,\"test_users\":340,\"test_ratio\":0.439845,\"top_genres\":[{\"genre\":\"Action\",\"weight\":0.157845},{\"genre\":\"Drama\",\"weight\":0.137033},{\"genre\":\"Comedy\",\"weight\":0.1312}]},{\"cluster\":1,\"test_users\":303,\"test_ratio\":0.391979,\"top_genres\":[{\"genre\":\"Drama\",\"weight\":0.295605},{\"genre\":\"Comedy\",\"weight\":0.158499},{\"genre\":\"Romance\",\"weight\":0.096539}]},{\"cluster\":2,\"test_users\":130,\"test_ratio\":0.168176,\"top_genres\":[{\"genre\":\"Comedy\",\"weight\":0.320761},{\"genre\":\"Drama\",\"weight\":0.155376},{\"genre\":\"Romance\",\"weight\":0.128198}]}],\"audit_summary\":{\"sampled_count\":32,\"needs_review_count\":1,\"worst_user_id\":5090,\"worst_silhouette\":-0.011726}},{\"genre\":\"Sci-Fi\",\"split\":{\"fit\":2325,\"val\":599,\"test\":715},\"anomaly\":false,\"anomaly_reason\":null,\"candidates\":[{\"k\":2,\"valid\":true,\"val_unique_clusters\":2,\"val_silhouette\":0.264641},{\"k\":3,\"valid\":true,\"val_unique_clusters\":3,\"val_silhouette\":0.183185},{\"k\":4,\"valid\":true,\"val_unique_clusters\":4,\"val_silhouette\":0.159838},{\"k\":5,\"valid\":true,\"val_unique_clusters\":5,\"val_silhouette\":0.175726},{\"k\":6,\"valid\":true,\"val_unique_clusters\":6,\"val_silhouette\":0.191062}],\"selected_k\":2,\"val_silhouette\":0.264641,\"test_metrics\":{\"test_users\":715,\"test_silhouette\":0.271665,\"test_mean_sq_centroid_distance\":0.023373,\"full_test_needs_review_count\":29},\"clusters\":[{\"cluster\":0,\"test_users\":293,\"test_ratio\":0.40979,\"top_genres\":[{\"genre\":\"Action\",\"weight\":0.189818},{\"genre\":\"Sci-Fi\",\"weight\":0.135291},{\"genre\":\"Thriller\",\"weight\":0.110683}]},{\"cluster\":1,\"test_users\":422,\"test_ratio\":0.59021,\"top_genres\":[{\"genre\":\"Drama\",\"weight\":0.207239},{\"genre\":\"Comedy\",\"weight\":0.18153},{\"genre\":\"Action\",\"weight\":0.095897}]}],\"audit_summary\":{\"sampled_count\":32,\"needs_review_count\":1,\"worst_user_id\":2226,\"worst_silhouette\":-0.028474}},{\"genre\":\"Thriller\",\"split\":{\"fit\":2856,\"val\":712,\"test\":895},\"anomaly\":false,\"anomaly_reason\":null,\"candidates\":[{\"k\":2,\"valid\":true,\"val_unique_clusters\":2,\"val_silhouette\":0.257161},{\"k\":3,\"valid\":true,\"val_unique_clusters\":3,\"val_silhouette\":0.173847},{\"k\":4,\"valid\":true,\"val_unique_clusters\":4,\"val_silhouette\":0.169377},{\"k\":5,\"valid\":true,\"val_unique_clusters\":5,\"val_silhouette\":0.183563},{\"k\":6,\"valid\":true,\"val_unique_clusters\":6,\"val_silhouette\":0.162023}],\"selected_k\":2,\"val_silhouette\":0.257161,\"test_metrics\":{\"test_users\":895,\"test_silhouette\":0.256493,\"test_mean_sq_centroid_distance\":0.026404,\"full_test_needs_review_count\":36},\"clusters\":[{\"cluster\":0,\"test_users\":404,\"test_ratio\":0.451397,\"top_genres\":[{\"genre\":\"Action\",\"weight\":0.173172},{\"genre\":\"Drama\",\"weight\":0.118269},{\"genre\":\"Thriller\",\"weight\":0.117599}]},{\"cluster\":1,\"test_users\":491,\"test_ratio\":0.548603,\"top_genres\":[{\"genre\":\"Drama\",\"weight\":0.247983},{\"genre\":\"Comedy\",\"weight\":0.176407},{\"genre\":\"Thriller\",\"weight\":0.092769}]}],\"audit_summary\":{\"sampled_count\":32,\"needs_review_count\":1,\"worst_user_id\":1903,\"worst_silhouette\":-0.014526}}]",
+            "stderr": "",
+            "duration_ms": 22741,
+            "inner_calls": [
+              {
+                "id": "ptc-call-1",
+                "name": "kmeans_genre_evaluate",
+                "arguments": {
+                  "genre": "Action"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-2",
+                "name": "kmeans_genre_evaluate",
+                "arguments": {
+                  "genre": "Adventure"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-3",
+                "name": "kmeans_genre_evaluate",
+                "arguments": {
+                  "genre": "Animation"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-4",
+                "name": "kmeans_genre_evaluate",
+                "arguments": {
+                  "genre": "Comedy"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-5",
+                "name": "kmeans_genre_evaluate",
+                "arguments": {
+                  "genre": "Crime"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-6",
+                "name": "kmeans_genre_evaluate",
+                "arguments": {
+                  "genre": "Drama"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-7",
+                "name": "kmeans_genre_evaluate",
+                "arguments": {
+                  "genre": "Horror"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-8",
+                "name": "kmeans_genre_evaluate",
+                "arguments": {
+                  "genre": "Romance"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-9",
+                "name": "kmeans_genre_evaluate",
+                "arguments": {
+                  "genre": "Sci-Fi"
+                },
+                "status": "completed"
+              },
+              {
+                "id": "ptc-call-10",
+                "name": "kmeans_genre_evaluate",
+                "arguments": {
+                  "genre": "Thriller"
+                },
+                "status": "completed"
+              }
+            ]
+          }
+        ]
+      },
+      "comparison": {
+        "standard_total_tokens": 36360,
+        "ptc_total_tokens": 13422,
+        "token_savings": 22938,
+        "token_savings_ratio": 0.630858,
+        "standard_prompt_tokens": 35406,
+        "ptc_prompt_tokens": 12534,
+        "standard_completion_tokens": 954,
+        "ptc_completion_tokens": 888,
+        "standard_llm_requests": 2,
+        "ptc_llm_requests": 2,
+        "standard_business_calls": 10,
+        "ptc_business_calls": 10
+      },
+      "consistency": {
+        "consistent": true,
+        "std_call_count": 10,
+        "ptc_call_count": 10,
+        "expected_call_count": 10,
+        "std_genres_order": [
+          "Action",
+          "Adventure",
+          "Animation",
+          "Comedy",
+          "Crime",
+          "Drama",
+          "Horror",
+          "Romance",
+          "Sci-Fi",
+          "Thriller"
+        ],
+        "ptc_genres_order": [
+          "Action",
+          "Adventure",
+          "Animation",
+          "Comedy",
+          "Crime",
+          "Drama",
+          "Horror",
+          "Romance",
+          "Sci-Fi",
+          "Thriller"
+        ],
+        "missing_std": [],
+        "missing_ptc": [],
+        "metric_mismatches": []
+      },
+      "data_results": [
+        {
+          "tool": "kmeans_genre_evaluate",
+          "genre": "Action",
+          "split_counts": {
+            "fit": 2948,
+            "val": 734,
+            "test": 890
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "k": 2,
+              "valid": true,
+              "val_unique_clusters": 2,
+              "val_silhouette": 0.257996
+            },
+            {
+              "k": 3,
+              "valid": true,
+              "val_unique_clusters": 3,
+              "val_silhouette": 0.19031
+            },
+            {
+              "k": 4,
+              "valid": true,
+              "val_unique_clusters": 4,
+              "val_silhouette": 0.165047
+            },
+            {
+              "k": 5,
+              "valid": true,
+              "val_unique_clusters": 5,
+              "val_silhouette": 0.160516
+            },
+            {
+              "k": 6,
+              "valid": true,
+              "val_unique_clusters": 6,
+              "val_silhouette": 0.165815
+            }
+          ],
+          "selected_k": 2,
+          "val_silhouette": 0.257996,
+          "test_metrics": {
+            "test_users": 890,
+            "test_silhouette": 0.246072,
+            "test_mean_sq_centroid_distance": 0.025253,
+            "full_test_needs_review_count": 56
+          },
+          "clusters": [
+            {
+              "cluster": 0,
+              "test_users": 476,
+              "test_ratio": 0.534831,
+              "top_genres": [
+                {
+                  "genre": "Drama",
+                  "weight": 0.23246
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.183194
+                },
+                {
+                  "genre": "Action",
+                  "weight": 0.089599
+                }
+              ]
+            },
+            {
+              "cluster": 1,
+              "test_users": 414,
+              "test_ratio": 0.465169,
+              "top_genres": [
+                {
+                  "genre": "Action",
+                  "weight": 0.181632
+                },
+                {
+                  "genre": "Sci-Fi",
+                  "weight": 0.116221
+                },
+                {
+                  "genre": "Drama",
+                  "weight": 0.115202
+                }
+              ]
+            }
+          ],
+          "audit_summary": {
+            "sampled_count": 32,
+            "needs_review_count": 3,
+            "worst_user_id": 2454,
+            "worst_silhouette": -0.023423
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/action/report.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/action/kmeans_model.joblib",
+            "assignments_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/action/assignments.csv",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/action/audit_samples.json"
+          }
+        },
+        {
+          "tool": "kmeans_genre_evaluate",
+          "genre": "Adventure",
+          "split_counts": {
+            "fit": 2259,
+            "val": 551,
+            "test": 693
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "k": 2,
+              "valid": true,
+              "val_unique_clusters": 2,
+              "val_silhouette": 0.277491
+            },
+            {
+              "k": 3,
+              "valid": true,
+              "val_unique_clusters": 3,
+              "val_silhouette": 0.21555
+            },
+            {
+              "k": 4,
+              "valid": true,
+              "val_unique_clusters": 4,
+              "val_silhouette": 0.181315
+            },
+            {
+              "k": 5,
+              "valid": true,
+              "val_unique_clusters": 5,
+              "val_silhouette": 0.201796
+            },
+            {
+              "k": 6,
+              "valid": true,
+              "val_unique_clusters": 6,
+              "val_silhouette": 0.182302
+            }
+          ],
+          "selected_k": 2,
+          "val_silhouette": 0.277491,
+          "test_metrics": {
+            "test_users": 693,
+            "test_silhouette": 0.267083,
+            "test_mean_sq_centroid_distance": 0.022189,
+            "full_test_needs_review_count": 17
+          },
+          "clusters": [
+            {
+              "cluster": 0,
+              "test_users": 403,
+              "test_ratio": 0.58153,
+              "top_genres": [
+                {
+                  "genre": "Drama",
+                  "weight": 0.205588
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.182463
+                },
+                {
+                  "genre": "Action",
+                  "weight": 0.093911
+                }
+              ]
+            },
+            {
+              "cluster": 1,
+              "test_users": 290,
+              "test_ratio": 0.41847,
+              "top_genres": [
+                {
+                  "genre": "Action",
+                  "weight": 0.190303
+                },
+                {
+                  "genre": "Sci-Fi",
+                  "weight": 0.12901
+                },
+                {
+                  "genre": "Drama",
+                  "weight": 0.108004
+                }
+              ]
+            }
+          ],
+          "audit_summary": {
+            "sampled_count": 32,
+            "needs_review_count": 0,
+            "worst_user_id": 720,
+            "worst_silhouette": 0.040692
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/adventure/report.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/adventure/kmeans_model.joblib",
+            "assignments_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/adventure/assignments.csv",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/adventure/audit_samples.json"
+          }
+        },
+        {
+          "tool": "kmeans_genre_evaluate",
+          "genre": "Animation",
+          "split_counts": {
+            "fit": 1066,
+            "val": 274,
+            "test": 345
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "k": 2,
+              "valid": true,
+              "val_unique_clusters": 2,
+              "val_silhouette": 0.208345
+            },
+            {
+              "k": 3,
+              "valid": true,
+              "val_unique_clusters": 3,
+              "val_silhouette": 0.220206
+            },
+            {
+              "k": 4,
+              "valid": true,
+              "val_unique_clusters": 4,
+              "val_silhouette": 0.231847
+            },
+            {
+              "k": 5,
+              "valid": true,
+              "val_unique_clusters": 5,
+              "val_silhouette": 0.165597
+            },
+            {
+              "k": 6,
+              "valid": true,
+              "val_unique_clusters": 6,
+              "val_silhouette": 0.155869
+            }
+          ],
+          "selected_k": 4,
+          "val_silhouette": 0.231847,
+          "test_metrics": {
+            "test_users": 345,
+            "test_silhouette": 0.238322,
+            "test_mean_sq_centroid_distance": 0.01329,
+            "full_test_needs_review_count": 39
+          },
+          "clusters": [
+            {
+              "cluster": 0,
+              "test_users": 36,
+              "test_ratio": 0.104348,
+              "top_genres": [
+                {
+                  "genre": "Comedy",
+                  "weight": 0.308757
+                },
+                {
+                  "genre": "Drama",
+                  "weight": 0.146506
+                },
+                {
+                  "genre": "Romance",
+                  "weight": 0.096614
+                }
+              ]
+            },
+            {
+              "cluster": 1,
+              "test_users": 139,
+              "test_ratio": 0.402899,
+              "top_genres": [
+                {
+                  "genre": "Action",
+                  "weight": 0.148343
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.143338
+                },
+                {
+                  "genre": "Drama",
+                  "weight": 0.119785
+                }
+              ]
+            },
+            {
+              "cluster": 2,
+              "test_users": 141,
+              "test_ratio": 0.408696,
+              "top_genres": [
+                {
+                  "genre": "Drama",
+                  "weight": 0.237545
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.169136
+                },
+                {
+                  "genre": "Thriller",
+                  "weight": 0.081581
+                }
+              ]
+            },
+            {
+              "cluster": 3,
+              "test_users": 29,
+              "test_ratio": 0.084058,
+              "top_genres": [
+                {
+                  "genre": "Comedy",
+                  "weight": 0.163
+                },
+                {
+                  "genre": "Children's",
+                  "weight": 0.156418
+                },
+                {
+                  "genre": "Animation",
+                  "weight": 0.115813
+                }
+              ]
+            }
+          ],
+          "audit_summary": {
+            "sampled_count": 32,
+            "needs_review_count": 4,
+            "worst_user_id": 4578,
+            "worst_silhouette": -0.1281
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/animation/report.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/animation/kmeans_model.joblib",
+            "assignments_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/animation/assignments.csv",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/animation/audit_samples.json"
+          }
+        },
+        {
+          "tool": "kmeans_genre_evaluate",
+          "genre": "Comedy",
+          "split_counts": {
+            "fit": 3361,
+            "val": 843,
+            "test": 1027
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "k": 2,
+              "valid": true,
+              "val_unique_clusters": 2,
+              "val_silhouette": 0.216282
+            },
+            {
+              "k": 3,
+              "valid": true,
+              "val_unique_clusters": 3,
+              "val_silhouette": 0.228372
+            },
+            {
+              "k": 4,
+              "valid": true,
+              "val_unique_clusters": 4,
+              "val_silhouette": 0.175438
+            },
+            {
+              "k": 5,
+              "valid": true,
+              "val_unique_clusters": 5,
+              "val_silhouette": 0.159927
+            },
+            {
+              "k": 6,
+              "valid": true,
+              "val_unique_clusters": 6,
+              "val_silhouette": 0.15985
+            }
+          ],
+          "selected_k": 3,
+          "val_silhouette": 0.228372,
+          "test_metrics": {
+            "test_users": 1027,
+            "test_silhouette": 0.239687,
+            "test_mean_sq_centroid_distance": 0.025033,
+            "full_test_needs_review_count": 63
+          },
+          "clusters": [
+            {
+              "cluster": 0,
+              "test_users": 421,
+              "test_ratio": 0.409932,
+              "top_genres": [
+                {
+                  "genre": "Drama",
+                  "weight": 0.284663
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.164739
+                },
+                {
+                  "genre": "Thriller",
+                  "weight": 0.08635
+                }
+              ]
+            },
+            {
+              "cluster": 1,
+              "test_users": 434,
+              "test_ratio": 0.42259,
+              "top_genres": [
+                {
+                  "genre": "Action",
+                  "weight": 0.159134
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.131772
+                },
+                {
+                  "genre": "Drama",
+                  "weight": 0.126531
+                }
+              ]
+            },
+            {
+              "cluster": 2,
+              "test_users": 172,
+              "test_ratio": 0.167478,
+              "top_genres": [
+                {
+                  "genre": "Comedy",
+                  "weight": 0.339042
+                },
+                {
+                  "genre": "Drama",
+                  "weight": 0.156155
+                },
+                {
+                  "genre": "Romance",
+                  "weight": 0.108374
+                }
+              ]
+            }
+          ],
+          "audit_summary": {
+            "sampled_count": 32,
+            "needs_review_count": 2,
+            "worst_user_id": 5424,
+            "worst_silhouette": -0.060427
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/comedy/report.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/comedy/kmeans_model.joblib",
+            "assignments_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/comedy/assignments.csv",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/comedy/audit_samples.json"
+          }
+        },
+        {
+          "tool": "kmeans_genre_evaluate",
+          "genre": "Crime",
+          "split_counts": {
+            "fit": 1905,
+            "val": 477,
+            "test": 609
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "k": 2,
+              "valid": true,
+              "val_unique_clusters": 2,
+              "val_silhouette": 0.247761
+            },
+            {
+              "k": 3,
+              "valid": true,
+              "val_unique_clusters": 3,
+              "val_silhouette": 0.177724
+            },
+            {
+              "k": 4,
+              "valid": true,
+              "val_unique_clusters": 4,
+              "val_silhouette": 0.176107
+            },
+            {
+              "k": 5,
+              "valid": true,
+              "val_unique_clusters": 5,
+              "val_silhouette": 0.16157
+            },
+            {
+              "k": 6,
+              "valid": true,
+              "val_unique_clusters": 6,
+              "val_silhouette": 0.165816
+            }
+          ],
+          "selected_k": 2,
+          "val_silhouette": 0.247761,
+          "test_metrics": {
+            "test_users": 609,
+            "test_silhouette": 0.254448,
+            "test_mean_sq_centroid_distance": 0.021203,
+            "full_test_needs_review_count": 23
+          },
+          "clusters": [
+            {
+              "cluster": 0,
+              "test_users": 331,
+              "test_ratio": 0.543514,
+              "top_genres": [
+                {
+                  "genre": "Drama",
+                  "weight": 0.263928
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.177535
+                },
+                {
+                  "genre": "Thriller",
+                  "weight": 0.084145
+                }
+              ]
+            },
+            {
+              "cluster": 1,
+              "test_users": 278,
+              "test_ratio": 0.456486,
+              "top_genres": [
+                {
+                  "genre": "Action",
+                  "weight": 0.164686
+                },
+                {
+                  "genre": "Drama",
+                  "weight": 0.133584
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.128293
+                }
+              ]
+            }
+          ],
+          "audit_summary": {
+            "sampled_count": 32,
+            "needs_review_count": 0,
+            "worst_user_id": 5443,
+            "worst_silhouette": 0.065414
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/crime/report.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/crime/kmeans_model.joblib",
+            "assignments_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/crime/assignments.csv",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/crime/audit_samples.json"
+          }
+        },
+        {
+          "tool": "kmeans_genre_evaluate",
+          "genre": "Drama",
+          "split_counts": {
+            "fit": 3566,
+            "val": 874,
+            "test": 1115
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "k": 2,
+              "valid": true,
+              "val_unique_clusters": 2,
+              "val_silhouette": 0.225784
+            },
+            {
+              "k": 3,
+              "valid": true,
+              "val_unique_clusters": 3,
+              "val_silhouette": 0.216143
+            },
+            {
+              "k": 4,
+              "valid": true,
+              "val_unique_clusters": 4,
+              "val_silhouette": 0.18272
+            },
+            {
+              "k": 5,
+              "valid": true,
+              "val_unique_clusters": 5,
+              "val_silhouette": 0.153411
+            },
+            {
+              "k": 6,
+              "valid": true,
+              "val_unique_clusters": 6,
+              "val_silhouette": 0.162264
+            }
+          ],
+          "selected_k": 2,
+          "val_silhouette": 0.225784,
+          "test_metrics": {
+            "test_users": 1115,
+            "test_silhouette": 0.226114,
+            "test_mean_sq_centroid_distance": 0.031137,
+            "full_test_needs_review_count": 15
+          },
+          "clusters": [
+            {
+              "cluster": 0,
+              "test_users": 595,
+              "test_ratio": 0.533632,
+              "top_genres": [
+                {
+                  "genre": "Drama",
+                  "weight": 0.265465
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.206849
+                },
+                {
+                  "genre": "Romance",
+                  "weight": 0.09117
+                }
+              ]
+            },
+            {
+              "cluster": 1,
+              "test_users": 520,
+              "test_ratio": 0.466368,
+              "top_genres": [
+                {
+                  "genre": "Action",
+                  "weight": 0.159442
+                },
+                {
+                  "genre": "Drama",
+                  "weight": 0.140009
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.119627
+                }
+              ]
+            }
+          ],
+          "audit_summary": {
+            "sampled_count": 32,
+            "needs_review_count": 2,
+            "worst_user_id": 796,
+            "worst_silhouette": -0.015635
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/drama/report.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/drama/kmeans_model.joblib",
+            "assignments_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/drama/assignments.csv",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/drama/audit_samples.json"
+          }
+        },
+        {
+          "tool": "kmeans_genre_evaluate",
+          "genre": "Horror",
+          "split_counts": {
+            "fit": 1223,
+            "val": 302,
+            "test": 387
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "k": 2,
+              "valid": true,
+              "val_unique_clusters": 2,
+              "val_silhouette": 0.277813
+            },
+            {
+              "k": 3,
+              "valid": true,
+              "val_unique_clusters": 3,
+              "val_silhouette": 0.281225
+            },
+            {
+              "k": 4,
+              "valid": true,
+              "val_unique_clusters": 4,
+              "val_silhouette": 0.185484
+            },
+            {
+              "k": 5,
+              "valid": true,
+              "val_unique_clusters": 5,
+              "val_silhouette": 0.172826
+            },
+            {
+              "k": 6,
+              "valid": true,
+              "val_unique_clusters": 6,
+              "val_silhouette": 0.184898
+            }
+          ],
+          "selected_k": 3,
+          "val_silhouette": 0.281225,
+          "test_metrics": {
+            "test_users": 387,
+            "test_silhouette": 0.274323,
+            "test_mean_sq_centroid_distance": 0.017517,
+            "full_test_needs_review_count": 18
+          },
+          "clusters": [
+            {
+              "cluster": 0,
+              "test_users": 213,
+              "test_ratio": 0.550388,
+              "top_genres": [
+                {
+                  "genre": "Drama",
+                  "weight": 0.213687
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.179229
+                },
+                {
+                  "genre": "Action",
+                  "weight": 0.089552
+                }
+              ]
+            },
+            {
+              "cluster": 1,
+              "test_users": 21,
+              "test_ratio": 0.054264,
+              "top_genres": [
+                {
+                  "genre": "Horror",
+                  "weight": 0.347001
+                },
+                {
+                  "genre": "Thriller",
+                  "weight": 0.129526
+                },
+                {
+                  "genre": "Sci-Fi",
+                  "weight": 0.09747
+                }
+              ]
+            },
+            {
+              "cluster": 2,
+              "test_users": 153,
+              "test_ratio": 0.395349,
+              "top_genres": [
+                {
+                  "genre": "Action",
+                  "weight": 0.171407
+                },
+                {
+                  "genre": "Sci-Fi",
+                  "weight": 0.123057
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.112569
+                }
+              ]
+            }
+          ],
+          "audit_summary": {
+            "sampled_count": 32,
+            "needs_review_count": 2,
+            "worst_user_id": 5359,
+            "worst_silhouette": -0.088033
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/horror/report.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/horror/kmeans_model.joblib",
+            "assignments_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/horror/assignments.csv",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/horror/audit_samples.json"
+          }
+        },
+        {
+          "tool": "kmeans_genre_evaluate",
+          "genre": "Romance",
+          "split_counts": {
+            "fit": 2479,
+            "val": 592,
+            "test": 773
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "k": 2,
+              "valid": true,
+              "val_unique_clusters": 2,
+              "val_silhouette": 0.227571
+            },
+            {
+              "k": 3,
+              "valid": true,
+              "val_unique_clusters": 3,
+              "val_silhouette": 0.239481
+            },
+            {
+              "k": 4,
+              "valid": true,
+              "val_unique_clusters": 4,
+              "val_silhouette": 0.188266
+            },
+            {
+              "k": 5,
+              "valid": true,
+              "val_unique_clusters": 5,
+              "val_silhouette": 0.176819
+            },
+            {
+              "k": 6,
+              "valid": true,
+              "val_unique_clusters": 6,
+              "val_silhouette": 0.188358
+            }
+          ],
+          "selected_k": 3,
+          "val_silhouette": 0.239481,
+          "test_metrics": {
+            "test_users": 773,
+            "test_silhouette": 0.240661,
+            "test_mean_sq_centroid_distance": 0.022245,
+            "full_test_needs_review_count": 44
+          },
+          "clusters": [
+            {
+              "cluster": 0,
+              "test_users": 340,
+              "test_ratio": 0.439845,
+              "top_genres": [
+                {
+                  "genre": "Action",
+                  "weight": 0.157845
+                },
+                {
+                  "genre": "Drama",
+                  "weight": 0.137033
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.1312
+                }
+              ]
+            },
+            {
+              "cluster": 1,
+              "test_users": 303,
+              "test_ratio": 0.391979,
+              "top_genres": [
+                {
+                  "genre": "Drama",
+                  "weight": 0.295605
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.158499
+                },
+                {
+                  "genre": "Romance",
+                  "weight": 0.096539
+                }
+              ]
+            },
+            {
+              "cluster": 2,
+              "test_users": 130,
+              "test_ratio": 0.168176,
+              "top_genres": [
+                {
+                  "genre": "Comedy",
+                  "weight": 0.320761
+                },
+                {
+                  "genre": "Drama",
+                  "weight": 0.155376
+                },
+                {
+                  "genre": "Romance",
+                  "weight": 0.128198
+                }
+              ]
+            }
+          ],
+          "audit_summary": {
+            "sampled_count": 32,
+            "needs_review_count": 1,
+            "worst_user_id": 5090,
+            "worst_silhouette": -0.011726
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/romance/report.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/romance/kmeans_model.joblib",
+            "assignments_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/romance/assignments.csv",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/romance/audit_samples.json"
+          }
+        },
+        {
+          "tool": "kmeans_genre_evaluate",
+          "genre": "Sci-Fi",
+          "split_counts": {
+            "fit": 2325,
+            "val": 599,
+            "test": 715
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "k": 2,
+              "valid": true,
+              "val_unique_clusters": 2,
+              "val_silhouette": 0.264641
+            },
+            {
+              "k": 3,
+              "valid": true,
+              "val_unique_clusters": 3,
+              "val_silhouette": 0.183185
+            },
+            {
+              "k": 4,
+              "valid": true,
+              "val_unique_clusters": 4,
+              "val_silhouette": 0.159838
+            },
+            {
+              "k": 5,
+              "valid": true,
+              "val_unique_clusters": 5,
+              "val_silhouette": 0.175726
+            },
+            {
+              "k": 6,
+              "valid": true,
+              "val_unique_clusters": 6,
+              "val_silhouette": 0.191062
+            }
+          ],
+          "selected_k": 2,
+          "val_silhouette": 0.264641,
+          "test_metrics": {
+            "test_users": 715,
+            "test_silhouette": 0.271665,
+            "test_mean_sq_centroid_distance": 0.023373,
+            "full_test_needs_review_count": 29
+          },
+          "clusters": [
+            {
+              "cluster": 0,
+              "test_users": 293,
+              "test_ratio": 0.40979,
+              "top_genres": [
+                {
+                  "genre": "Action",
+                  "weight": 0.189818
+                },
+                {
+                  "genre": "Sci-Fi",
+                  "weight": 0.135291
+                },
+                {
+                  "genre": "Thriller",
+                  "weight": 0.110683
+                }
+              ]
+            },
+            {
+              "cluster": 1,
+              "test_users": 422,
+              "test_ratio": 0.59021,
+              "top_genres": [
+                {
+                  "genre": "Drama",
+                  "weight": 0.207239
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.18153
+                },
+                {
+                  "genre": "Action",
+                  "weight": 0.095897
+                }
+              ]
+            }
+          ],
+          "audit_summary": {
+            "sampled_count": 32,
+            "needs_review_count": 1,
+            "worst_user_id": 2226,
+            "worst_silhouette": -0.028474
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/sci-fi/report.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/sci-fi/kmeans_model.joblib",
+            "assignments_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/sci-fi/assignments.csv",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/sci-fi/audit_samples.json"
+          }
+        },
+        {
+          "tool": "kmeans_genre_evaluate",
+          "genre": "Thriller",
+          "split_counts": {
+            "fit": 2856,
+            "val": 712,
+            "test": 895
+          },
+          "anomaly": false,
+          "anomaly_reason": null,
+          "candidates": [
+            {
+              "k": 2,
+              "valid": true,
+              "val_unique_clusters": 2,
+              "val_silhouette": 0.257161
+            },
+            {
+              "k": 3,
+              "valid": true,
+              "val_unique_clusters": 3,
+              "val_silhouette": 0.173847
+            },
+            {
+              "k": 4,
+              "valid": true,
+              "val_unique_clusters": 4,
+              "val_silhouette": 0.169377
+            },
+            {
+              "k": 5,
+              "valid": true,
+              "val_unique_clusters": 5,
+              "val_silhouette": 0.183563
+            },
+            {
+              "k": 6,
+              "valid": true,
+              "val_unique_clusters": 6,
+              "val_silhouette": 0.162023
+            }
+          ],
+          "selected_k": 2,
+          "val_silhouette": 0.257161,
+          "test_metrics": {
+            "test_users": 895,
+            "test_silhouette": 0.256493,
+            "test_mean_sq_centroid_distance": 0.026404,
+            "full_test_needs_review_count": 36
+          },
+          "clusters": [
+            {
+              "cluster": 0,
+              "test_users": 404,
+              "test_ratio": 0.451397,
+              "top_genres": [
+                {
+                  "genre": "Action",
+                  "weight": 0.173172
+                },
+                {
+                  "genre": "Drama",
+                  "weight": 0.118269
+                },
+                {
+                  "genre": "Thriller",
+                  "weight": 0.117599
+                }
+              ]
+            },
+            {
+              "cluster": 1,
+              "test_users": 491,
+              "test_ratio": 0.548603,
+              "top_genres": [
+                {
+                  "genre": "Drama",
+                  "weight": 0.247983
+                },
+                {
+                  "genre": "Comedy",
+                  "weight": 0.176407
+                },
+                {
+                  "genre": "Thriller",
+                  "weight": 0.092769
+                }
+              ]
+            }
+          ],
+          "audit_summary": {
+            "sampled_count": 32,
+            "needs_review_count": 1,
+            "worst_user_id": 1903,
+            "worst_silhouette": -0.014526
+          },
+          "artifacts": {
+            "report_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/thriller/report.json",
+            "model_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/thriller/kmeans_model.joblib",
+            "assignments_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/thriller/assignments.csv",
+            "audit_file": "/runtime/iteration4/20260930T142636Z-939659b5/kmeans/thriller/audit_samples.json"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -78,6 +78,8 @@ Vite 开发服务器会把 `/api` 和 `/health` 请求转发到 `localhost:8501`
 | `recommend_uu`、`recommend_ii` | `user_id`、`limit`、`exclude_genres`、`k_neighbors`（UUCF）、`top_k_similar`（IICF）、`min_common`；返回推荐、分数与图谱证据路径 |
 | `mine_kmeans`、`mine_hierarchical`、`mine_louvain` | `clusters`、`limit`、`focus_movie_id`；返回社区、模块度、轮廓系数与子图 |
 | `link_pagerank`、`link_random_walk`、`link_tspr` | `limit`、`damping`，可选 `seed_movie_id` 或 `topic`；返回排序、收敛与耗时 |
+| `pca_genre_evaluate`、`kmeans_genre_evaluate` | `genre`；复用截至 T1 的 18 维高分占比画像与全局 64/16/20 划分，执行单类 PCA 降维验收或 K-Means 聚类核查并保存完整产物 |
+| `execute_ptc`（PTC 模式） | `code`；在 Node.js 22 中执行 TypeScript 程序，通过本地桥接调用全部已注册业务工具并仅将精简摘要返回模型 |
 
 完整参数 Schema 见 [ml_tools.py](app/ml_tools.py)。用户未指定算法时，每类任务对照两种算法。查询使用已登记模型；未保存的维数或群数返回明确状态。保留阈值用于检查已有方差比例，用户集合用于查询已有归属与坐标。清洗工具只响应明确的执行请求。
 
@@ -124,7 +126,8 @@ docker compose run --rm --no-deps movielens-agent python3 /app/ml_experiment.py 
 | `app/versions.py` | 版本登记、选择持久化、训练来源校验和产物定位 |
 | `app/pipeline.py`、`app/hadoop_jobs/` | Hadoop 清洗和质量评估 |
 | `app/ml_experiment.py` | 特征构造、六种算法训练与评价 |
-| `app/ml_tools.py`、`app/agent.py` | 工具参数校验、保存结果查询和 LLM 工具调用循环 |
+| `app/ml_tools.py`、`app/agent.py`、`app/ptc.py` | 工具参数校验、标准/PTC 双模式 LLM 调用循环、TypeScript 沙箱桥接与 Token 统计 |
+| `app/genre_eval.py` | 截至 T1 的 18 维高分占比画像、全局 64/16/20 划分、单类 PCA 降维验收与 K-Means 聚类核查 |
 | `app/kg.py` | 知识图谱构建、校验、来源记录与版本登记 |
 | `app/kg_tools.py` | 推荐、图挖掘、链接分析与图谱邻居查询 |
 | `app/workspace.py` | 版本摘要和固定版本的下载资源 |
@@ -143,7 +146,7 @@ docker compose run --rm --no-deps movielens-agent python3 /app/ml_experiment.py 
 协议和会话检查不调用外部模型；算法检查需要完成清洗与训练：
 
 ```bash
-docker compose exec -T movielens-agent python3 -m unittest -v test_agent test_iteration2 test_iteration3 test_sessions test_versions
+docker compose exec -T movielens-agent python3 -m unittest -v test_agent test_iteration2 test_iteration3 test_iteration4 test_sessions test_versions
 curl -fsS http://localhost:8501/health
 ```
 
@@ -155,6 +158,7 @@ docker compose exec -T -e RUN_LIVE_AGENT_TESTS=1 movielens-agent python3 -m unit
 
 相关文档：
 
+- [迭代四实验报告](docs/iteration4/迭代四实验报告.md)与[PDF 交付报告](docs/iteration4/38.pdf)（标准模式与 PTC 对照实验及结果见 [iteration4.json](docs/results/iteration4.json)）
 - [迭代三实验报告](docs/iteration3/迭代三实验报告.md)（知识图谱、推荐、图挖掘与链接分析设计与结果）
 - [迭代二实验报告](docs/iteration2/迭代二实验报告.md)与[迭代二检查与演示](docs/iteration2/迭代二快捷检查与演示.md)
 - [课程需求文档](docs/requirements/)
