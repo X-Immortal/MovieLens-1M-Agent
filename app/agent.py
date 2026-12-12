@@ -10,9 +10,16 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import replace
+from typing import Literal
 
 from ml_tools import TOOL_DEFINITIONS, ToolError, execute_tool
 from pipeline import PipelineError
+from ptc import (
+    PTC_TOOL_DEFINITION,
+    PTC_TOOL_NAME,
+    build_ptc_system_prompt,
+    run_ptc_program,
+)
 from versions import STORE, Selection
 
 SYSTEM_PROMPT = """你是 MovieLens 1M 数据分析助手，使用工具完成用户的自然语言分析请求。
@@ -41,8 +48,27 @@ SYSTEM_PROMPT = """你是 MovieLens 1M 数据分析助手，使用工具完成�
 直接说明与当前问题有关的限制，不使用固定的“需要注意”“结论与限制”段落，不为每个结论重复附加提醒。
 页面以纯文本展示回答，使用短段落和普通条目，不使用 Markdown 标记或表格。
 """
-MAX_TOOL_ROUNDS = 6
+MAX_TOOL_ROUNDS = 16
 MAX_HISTORY_TURNS = 12
+AgentMode = Literal["standard", "ptc"]
+
+
+def _normalize_usage(raw: dict | None) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    prompt = int(raw.get("prompt_tokens") or 0)
+    completion = int(raw.get("completion_tokens") or 0)
+    total = int(raw.get("total_tokens") or (prompt + completion))
+    usage: dict = {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total,
+    }
+    if "prompt_cache_hit_tokens" in raw:
+        usage["prompt_cache_hit_tokens"] = int(raw.get("prompt_cache_hit_tokens") or 0)
+    if "prompt_cache_miss_tokens" in raw:
+        usage["prompt_cache_miss_tokens"] = int(raw.get("prompt_cache_miss_tokens") or 0)
+    return usage
 
 
 class LLMError(RuntimeError):
@@ -75,6 +101,7 @@ class DeepSeekClient:
         }
         if stream:
             payload_dict["stream"] = True
+            payload_dict["stream_options"] = {"include_usage": True}
         if not thinking:
             payload_dict["temperature"] = 0
         body = json.dumps(payload_dict).encode()
@@ -103,7 +130,11 @@ class DeepSeekClient:
             if message.get("role") != "assistant":
                 raise LLMError("DeepSeek 返回了无效的消息角色。")
             # Preserve provider reasoning fields needed when continuing tool calls.
-            return {key: message[key] for key in ("role", "content", "tool_calls", "reasoning_content") if key in message}
+            msg = {key: message[key] for key in ("role", "content", "tool_calls", "reasoning_content") if key in message}
+            usage = _normalize_usage(payload.get("usage"))
+            if usage is not None:
+                msg["_usage"] = usage
+            return msg
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise LLMError("DeepSeek 响应缺少有效的 assistant 消息。") from exc
 
@@ -115,6 +146,7 @@ class DeepSeekClient:
         content_parts: list[str] = []
         tool_map: dict[int, dict] = {}
         finish_reason = None
+        usage_raw: dict | None = None
         try:
             with urllib.request.urlopen(request, timeout=90) as response:
                 for raw in response:
@@ -125,6 +157,8 @@ class DeepSeekClient:
                     if chunk_text == "[DONE]":
                         break
                     chunk = json.loads(chunk_text)
+                    if isinstance(chunk.get("usage"), dict):
+                        usage_raw = chunk["usage"]
                     choices = chunk.get("choices") or []
                     if not choices:
                         continue
@@ -175,6 +209,9 @@ class DeepSeekClient:
             result["reasoning_content"] = "".join(reasoning_parts)
         if tool_map:
             result["tool_calls"] = [tool_map[idx] for idx in sorted(tool_map)]
+        usage = _normalize_usage(usage_raw)
+        if usage is not None:
+            result["_usage"] = usage
         return result
 
 
@@ -210,7 +247,10 @@ class MovieLensAgent:
 
     def run(self, request: str, messages: list[dict] | None = None,
             on_tool: Callable[[str], None] | None = None, *, selection: Selection | None = None,
-            thinking: bool = True, on_event: Callable[[dict], None] | None = None) -> dict:
+            thinking: bool = True, on_event: Callable[[dict], None] | None = None,
+            mode: AgentMode = "standard") -> dict:
+        if mode not in ("standard", "ptc"):
+            raise ValueError(f"不支持的执行模式：{mode}。可选 standard 或 ptc。")
         started_at = time.monotonic()
         selection = selection or STORE.selection()
         history = messages if messages is not None else []
@@ -219,8 +259,37 @@ class MovieLensAgent:
         if len(starts) >= MAX_HISTORY_TURNS:
             del history[:starts[-(MAX_HISTORY_TURNS - 1)]]
         history.append({"role": "user", "content": request})
-        results, trace, thinking_steps = [], [], []
+        results, trace, thinking_steps, ptc_executions = [], [], [], []
+        business_calls_count = 0
+        llm_requests = 0
+        usage_rounds: list[dict] = []
+        usage_totals = {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 0,
+        }
+        has_cache_usage = False
+        active_tools = [PTC_TOOL_DEFINITION] if mode == "ptc" else TOOL_DEFINITIONS
+        ptc_prompt = build_ptc_system_prompt(TOOL_DEFINITIONS) if mode == "ptc" else ""
         use_stream = bool(on_event) and type(self.llm).complete is DeepSeekClient.complete
+
+        def build_token_usage() -> dict:
+            summary: dict = {
+                "prompt_tokens": usage_totals["prompt_tokens"],
+                "completion_tokens": usage_totals["completion_tokens"],
+                "total_tokens": usage_totals["total_tokens"],
+                "llm_requests": llm_requests,
+                "tool_calls_count": len(trace),
+                "business_tool_calls": business_calls_count,
+                "rounds": usage_rounds,
+            }
+            if has_cache_usage:
+                summary["prompt_cache_hit_tokens"] = usage_totals["prompt_cache_hit_tokens"]
+                summary["prompt_cache_miss_tokens"] = usage_totals["prompt_cache_miss_tokens"]
+            return summary
+
         try:
             for round_index in range(MAX_TOOL_ROUNDS + 1):
                 final_round = round_index == MAX_TOOL_ROUNDS
@@ -236,20 +305,31 @@ class MovieLensAgent:
                     {k: v for k, v in item.items() if k != "reasoning_content"} if idx < last_user else item
                     for idx, item in enumerate(history)
                 ]
-                prompt = [{"role": "system", "content": SYSTEM_PROMPT + version_prompt}, *outbound]
+                prompt = [{"role": "system", "content": SYSTEM_PROMPT + version_prompt + ptc_prompt}, *outbound]
+                llm_requests += 1
                 if use_stream:
                     def handle_delta(kind: str, text: str, *, _r: int = round_no) -> None:
                         if on_event:
                             on_event({"type": f"{kind}_delta", "round": _r, "text": text})
                     message = self.llm.stream_complete(
-                        prompt, tools=TOOL_DEFINITIONS,
+                        prompt, tools=active_tools,
                         tool_choice="none" if final_round else "auto",
                         thinking=thinking, on_delta=handle_delta,
                     )
                 else:
-                    message = self.llm.complete(prompt, tools=TOOL_DEFINITIONS,
+                    message = self.llm.complete(prompt, tools=active_tools,
                                                 tool_choice="none" if final_round else "auto",
                                                 thinking=thinking)
+                round_usage = message.pop("_usage", None) if isinstance(message, dict) else None
+                if isinstance(round_usage, dict):
+                    usage_totals["prompt_tokens"] += int(round_usage.get("prompt_tokens") or 0)
+                    usage_totals["completion_tokens"] += int(round_usage.get("completion_tokens") or 0)
+                    usage_totals["total_tokens"] += int(round_usage.get("total_tokens") or 0)
+                    if "prompt_cache_hit_tokens" in round_usage or "prompt_cache_miss_tokens" in round_usage:
+                        has_cache_usage = True
+                        usage_totals["prompt_cache_hit_tokens"] += int(round_usage.get("prompt_cache_hit_tokens") or 0)
+                        usage_totals["prompt_cache_miss_tokens"] += int(round_usage.get("prompt_cache_miss_tokens") or 0)
+                    usage_rounds.append({"round": round_no, **round_usage})
                 calls = message.get("tool_calls") or []
                 reasoning = (message.get("reasoning_content") or "").strip()
                 note = (message.get("content") or "").strip() if calls else ""
@@ -262,7 +342,9 @@ class MovieLensAgent:
                     history.append(message)
                     duration_ms = round((time.monotonic() - started_at) * 1000)
                     return self._answer(results, trace, content, thinking_steps=thinking_steps,
-                                        duration_ms=duration_ms, thinking_enabled=thinking)
+                                        duration_ms=duration_ms, thinking_enabled=thinking,
+                                        mode=mode, token_usage=build_token_usage(),
+                                        ptc_executions=ptc_executions)
                 if final_round:
                     raise LLMError("已达到连续工具调用上限，请缩小问题范围后重试。")
                 if not isinstance(calls, list) or len(calls) > 12:
@@ -281,12 +363,84 @@ class MovieLensAgent:
                 for call in calls:
                     name = call["function"]["name"]
                     arguments = call["function"]["arguments"]
+                    if mode == "ptc" and name == PTC_TOOL_NAME:
+                        try:
+                            arguments = json.loads(arguments, parse_constant=reject_nonfinite)
+                            if not isinstance(arguments, dict) or not isinstance(arguments.get("code"), str):
+                                raise ToolError("execute_ptc 参数必须包含字符串类型的 code 字段。")
+                            if on_tool:
+                                on_tool(name)
+                            if on_event:
+                                on_event({"type": "tool_start", "round": round_no, "id": call["id"],
+                                          "name": name, "arguments": arguments})
+
+                            def _ptc_exec(inner_name: str, inner_args: dict) -> dict:
+                                nonlocal selection, business_calls_count
+                                business_calls_count += 1
+                                try:
+                                    if on_tool:
+                                        on_tool(inner_name)
+                                    res = execute_tool(inner_name, inner_args, selection=selection)
+                                    if inner_name == "hadoop_streaming" and res.get("status") == "completed":
+                                        selection = replace(selection, clean_task_id=res["task_id"])
+                                    if res.get("status") == "completed":
+                                        results.append(res)
+                                    return res
+                                except (ToolError, PipelineError, OSError, ValueError, TypeError, KeyError) as exc:
+                                    return {"status": "failed", "tool": inner_name, "error": str(exc)}
+
+                            ptc_res = run_ptc_program(
+                                arguments["code"],
+                                tool_definitions=TOOL_DEFINITIONS,
+                                execute_fn=_ptc_exec,
+                            )
+                            ptc_executions.append({
+                                "round": round_no,
+                                "id": call["id"],
+                                "code": arguments["code"],
+                                "status": ptc_res["status"],
+                                "exit_code": ptc_res["exit_code"],
+                                "stdout": ptc_res["stdout"],
+                                "stderr": ptc_res["stderr"],
+                                "duration_ms": ptc_res["duration_ms"],
+                                "inner_calls": ptc_res["inner_calls"],
+                            })
+                            call_record = {
+                                "id": call["id"],
+                                "name": name,
+                                "arguments": {"code": arguments["code"]},
+                                "status": ptc_res["status"],
+                                "inner_calls": ptc_res["inner_calls"],
+                                **({"error": ptc_res["error"]} if ptc_res.get("error") else {}),
+                            }
+                            tool_reply = {
+                                "status": ptc_res["status"],
+                                "exit_code": ptc_res["exit_code"],
+                                "stdout": ptc_res["stdout"],
+                                "business_tool_calls_count": ptc_res["business_tool_calls_count"],
+                                "duration_ms": ptc_res["duration_ms"],
+                                **({"stderr": ptc_res["stderr"]} if ptc_res.get("stderr") else {}),
+                                **({"error": ptc_res["error"]} if ptc_res.get("error") else {}),
+                            }
+                        except (ToolError, RuntimeError, OSError, ValueError, TypeError, KeyError) as exc:
+                            call_record = {"id": call["id"], "name": name, "arguments": arguments,
+                                           "status": "failed", "error": str(exc)}
+                            tool_reply = {"status": "failed", "tool": name, "error": str(exc)}
+                        trace.append(call_record)
+                        round_calls.append(call_record)
+                        if on_event:
+                            on_event({"type": "tool_done", "round": round_no, "record": call_record})
+                        history.append({"role": "tool", "tool_call_id": call["id"],
+                                        "content": json.dumps(tool_reply, ensure_ascii=False, allow_nan=False)})
+                        continue
+
                     try:
                         arguments = json.loads(arguments, parse_constant=reject_nonfinite)
                         if on_tool:
                             on_tool(name)
                         if on_event:
                             on_event({"type": "tool_start", "round": round_no, "id": call["id"], "name": name, "arguments": arguments})
+                        business_calls_count += 1
                         result = execute_tool(name, arguments, selection=selection)
                         if name == "hadoop_streaming" and result.get("status") == "completed":
                             selection = replace(selection, clean_task_id=result["task_id"])
@@ -315,18 +469,31 @@ class MovieLensAgent:
             history.append({"role": "assistant", "content": error})
             duration_ms = round((time.monotonic() - started_at) * 1000)
             return self._answer(results, trace, "", error, thinking_steps=thinking_steps,
-                                duration_ms=duration_ms, thinking_enabled=thinking)
+                                duration_ms=duration_ms, thinking_enabled=thinking,
+                                mode=mode, token_usage=build_token_usage(),
+                                ptc_executions=ptc_executions)
 
     @staticmethod
     def _answer(results: list[dict], trace: list[dict], content: str, error: str | None = None,
                 *, thinking_steps: list[dict] | None = None, duration_ms: int | None = None,
-                thinking_enabled: bool | None = None) -> dict:
+                thinking_enabled: bool | None = None, mode: AgentMode = "standard",
+                token_usage: dict | None = None, ptc_executions: list[dict] | None = None) -> dict:
         tasks = {result["task"] for result in results}
         failed = error or any(call["status"] != "completed" for call in trace)
+        tools_used = list(dict.fromkeys(
+            inner["name"]
+            for call in trace
+            for inner in (call.get("inner_calls") if call.get("name") == PTC_TOOL_NAME and call.get("inner_calls") else [call])
+        ))
         answer = {"status": ("partial" if results else "failed") if failed else "completed",
                   "task": next(iter(tasks)) if len(tasks) == 1 else "mixed" if tasks else "conversation",
-                  "tools": list(dict.fromkeys(call["name"] for call in trace)), "results": results,
-                  "summary": content, "tool_calls": trace, "routing_source": "deepseek"}
+                  "tools": tools_used, "results": results,
+                  "summary": content, "tool_calls": trace, "routing_source": "deepseek",
+                  "mode": mode}
+        if token_usage is not None:
+            answer["token_usage"] = token_usage
+        if ptc_executions:
+            answer["ptc_executions"] = ptc_executions
         if thinking_steps:
             answer["thinking_steps"] = thinking_steps
         if duration_ms is not None:
@@ -342,14 +509,16 @@ class MovieLensAgent:
         return answer
 
 
-def run_request(request: str) -> dict:
-    return MovieLensAgent().run(request)
+def run_request(request: str, *, mode: AgentMode = "standard", thinking: bool = True) -> dict:
+    return MovieLensAgent().run(request, mode=mode, thinking=thinking)
 
 
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("request", nargs="?", default="请对照逻辑回归和决策树的分类测试指标")
+    parser.add_argument("--mode", choices=["standard", "ptc"], default="standard")
+    parser.add_argument("--no-thinking", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(run_request(args.request), ensure_ascii=False, indent=2))
+    print(json.dumps(run_request(args.request, mode=args.mode, thinking=not args.no_thinking), ensure_ascii=False, indent=2))
 

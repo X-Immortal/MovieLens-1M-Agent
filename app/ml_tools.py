@@ -10,6 +10,12 @@ from typing import Literal
 import joblib
 import pandas as pd
 from jsonschema import Draft202012Validator, ValidationError
+from genre_eval import (
+    GENRE_EVAL_TOOL_DEFINITIONS,
+    GENRE_EVAL_TOOL_TASKS,
+    GenreEvalError,
+    execute_genre_eval_tool,
+)
 from kg import graph_summary
 from kg_tools import KG_TOOLS, KG_TOOL_TASKS, execute_kg_tool
 from kg_tools import TOOL_DEFINITIONS as KG_TOOL_DEFINITIONS
@@ -271,6 +277,7 @@ TOOL_TASKS: dict[str, Task] = {
     "quality_report": "quality", "hadoop_streaming": "quality", "experiment_history": "history",
 }
 TOOL_TASKS.update(KG_TOOL_TASKS)
+TOOL_TASKS.update(GENRE_EVAL_TOOL_TASKS)
 USER_ID = {"type": "integer", "minimum": 1, "description": "MovieLens 用户编号。"}
 USER_IDS = {"type": "array", "items": USER_ID, "minItems": 1, "uniqueItems": True,
             "description": "查询这些用户在已保存模型中的结果。"}
@@ -323,7 +330,7 @@ TOOL_DEFINITIONS = [
         "type": "object", "properties": {"rule_version": {"type": "string", "enum": ["default-v1"]}},
         "required": ["rule_version"], "additionalProperties": False,
     }),
-] + KG_TOOL_DEFINITIONS
+] + KG_TOOL_DEFINITIONS + GENRE_EVAL_TOOL_DEFINITIONS
 TOOL_VALIDATORS = {item["function"]["name"]: Draft202012Validator(item["function"]["parameters"])
                    for item in TOOL_DEFINITIONS}
 
@@ -338,6 +345,12 @@ def execute_tool(name: str, arguments: dict, *, selection: Selection | None = No
     except ValidationError as exc:
         field = ".".join(str(part) for part in exc.absolute_path) or "参数"
         raise ToolError(f"{name} 的 {field} 无效：{exc.message}") from exc
+    if name in GENRE_EVAL_TOOL_TASKS:
+        try:
+            result = execute_genre_eval_tool(name, arguments, selection=selection)
+        except GenreEvalError as exc:
+            raise ToolError(str(exc)) from exc
+        return {"status": "completed", **result, "tool": name, "task": GENRE_EVAL_TOOL_TASKS[name]}
     if name in KG_TOOLS:
         result = execute_kg_tool(name, arguments, selection=selection)
         if name != "graph_status":

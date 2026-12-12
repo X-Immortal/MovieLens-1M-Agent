@@ -20,6 +20,17 @@ export type ThinkingStep = {
   note?: string;
   calls?: { id?: string; name: string; arguments?: Record<string, any>; status: string; error?: string }[];
 };
+export type TokenUsage = {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  prompt_cache_hit_tokens?: number;
+  prompt_cache_miss_tokens?: number;
+  llm_requests: number;
+  tool_calls_count: number;
+  business_tool_calls: number;
+  rounds?: { round: number; prompt_tokens: number; completion_tokens: number; total_tokens: number }[];
+};
 export type Answer = Record<string, any> & {
   summary?: string;
   explanation?: string;
@@ -27,6 +38,9 @@ export type Answer = Record<string, any> & {
   thinking_steps?: ThinkingStep[];
   duration_ms?: number;
   thinking_enabled?: boolean;
+  mode?: 'standard' | 'ptc';
+  token_usage?: TokenUsage;
+  ptc_executions?: any[];
 };
 export type Job = {
   job_id?: string;

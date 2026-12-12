@@ -130,7 +130,7 @@ def current_stage(job: dict) -> str:
 
 
 def do_agent(job_id: str, session_id: str, prompt: str, messages: list[dict], selection: Selection,
-             *, thinking: bool = True) -> None:
+             *, thinking: bool = True, mode: str = "standard") -> None:
     def step_for(round_no: int) -> dict:
         steps = JOBS[job_id].setdefault("thinking_steps", [])
         for step in steps:
@@ -200,7 +200,7 @@ def do_agent(job_id: str, session_id: str, prompt: str, messages: list[dict], se
 
     try:
         answer = MovieLensAgent().run(prompt, messages, on_tool, selection=selection,
-                                    thinking=thinking, on_event=on_event)
+                                    thinking=thinking, on_event=on_event, mode=mode)
         with LOCK:
             session = get_session(session_id)
             if session is None:
@@ -493,6 +493,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             truncate_index = payload.get("truncate_index")
             thinking = bool(payload.get("thinking", True))
+            mode = payload.get("mode", "standard")
+            if mode not in ("standard", "ptc"):
+                self.json(400, {"error": "执行模式仅支持 standard 或 ptc。"})
+                return
             with LOCK:
                 session = get_session(session_id)
                 if session is None:
@@ -527,7 +531,8 @@ class Handler(BaseHTTPRequestHandler):
                                 "started_at": time.time(), "is_clean": False,
                                 "thinking_steps": [], "live_content": "", "seq": 0}
                 job_condition(job_id)
-                POOL.submit(do_agent, job_id, session_id, prompt.strip(), messages, selection, thinking=thinking)
+                POOL.submit(do_agent, job_id, session_id, prompt.strip(), messages, selection,
+                            thinking=thinking, mode=mode)
             self.json(202, {"job_id": job_id})
         elif path == "/api/train":
             try:

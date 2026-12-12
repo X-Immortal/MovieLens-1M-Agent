@@ -205,6 +205,25 @@ function ClassificationResult({ results }: { results: any[] }) {
 
 function ClusteringResult({ results }: { results: any[] }) {
   const first = results[0];
+  if (first.tool === 'kmeans_genre_evaluate') {
+    return <>
+      <Typography.Title level={5}>电影类型专项 K-Means 聚类评估</Typography.Title>
+      {table(
+        ['类型', '拟合/验证/测试', '选定 K', '验证轮廓', '测试轮廓', '平均平方簇心距', '需核查/抽查', '最差抽查用户'],
+        results.map((item) => [
+          item.genre,
+          item.split_counts ? `${item.split_counts.fit}/${item.split_counts.val}/${item.split_counts.test}` : '—',
+          item.selected_k ?? '异常',
+          item.val_silhouette !== null && item.val_silhouette !== undefined ? num(item.val_silhouette, 4) : '—',
+          item.test_metrics?.test_silhouette !== null && item.test_metrics?.test_silhouette !== undefined ? num(item.test_metrics.test_silhouette, 4) : '—',
+          item.test_metrics?.test_mean_sq_centroid_distance !== undefined ? num(item.test_metrics.test_mean_sq_centroid_distance, 5) : '—',
+          item.audit_summary ? `${item.audit_summary.needs_review_count}/${item.audit_summary.sampled_count}` : '—',
+          item.audit_summary?.worst_user_id ? `${item.audit_summary.worst_user_id} (${num(item.audit_summary.worst_silhouette, 4)})` : '—',
+        ]),
+        'genre-kmeans',
+      )}
+    </>;
+  }
   return <>
     <Typography.Title level={5}>用户群体</Typography.Title>
     {table(['算法', '群体数', '轮廓系数', ...(first.UserID ? [`用户 ${first.UserID} 的群体`] : [])], results.map((item) => [algorithmName(item.tool), item.n_clusters, num(item.silhouette, 5), ...(first.UserID ? [item.cluster] : [])]), 'clustering')}
@@ -216,6 +235,26 @@ function ClusteringResult({ results }: { results: any[] }) {
 
 function ReductionResult({ results }: { results: any[] }) {
   const first = results[0];
+  if (first.tool === 'pca_genre_evaluate') {
+    return <>
+      <Typography.Title level={5}>电影类型专项 PCA 降维与近邻验收</Typography.Title>
+      {table(
+        ['类型', '拟合/验证/测试', '推荐维数', '压缩比例', '测试保留率', '测试 RMSE', '验收状态', '回退候选/抽查', '最差抽查用户'],
+        results.map((item) => [
+          item.genre,
+          item.split_counts ? `${item.split_counts.fit}/${item.split_counts.val}/${item.split_counts.test}` : '—',
+          item.recommended_dim ?? '异常',
+          item.compression_ratio !== null && item.compression_ratio !== undefined ? pct(item.compression_ratio) : '—',
+          item.test_metrics?.test_retention_rate !== undefined ? pct(item.test_metrics.test_retention_rate) : '—',
+          item.test_metrics?.test_reconstruction_rmse !== undefined ? num(item.test_metrics.test_reconstruction_rmse, 5) : '—',
+          item.acceptance_status || '—',
+          item.audit_summary ? `${item.audit_summary.fallback_candidate_count}/${item.audit_summary.sampled_count}` : '—',
+          item.audit_summary?.worst_user_id ? `${item.audit_summary.worst_user_id} (${item.audit_summary.worst_retained_count}/10)` : '—',
+        ]),
+        'genre-pca',
+      )}
+    </>;
+  }
   return <>
     <Typography.Title level={5}>降维结果</Typography.Title>
     <Text type="secondary">{first.original_dimensions} 维压缩到 {first.components} 维，覆盖 {count(first.coordinate_count)} 名用户。</Text>
@@ -358,6 +397,12 @@ function AnswerCard({ answer, createdAt, prevUserIndex, prevUserContent, isLast,
     <div className="message-meta">
       <span>MovieLens Agent</span>
       {createdAt && <span className="msg-time">{when(createdAt)}</span>}
+      {answer.mode && <Tag color={answer.mode === 'ptc' ? 'purple' : 'blue'}>{answer.mode === 'ptc' ? 'PTC' : '标准模式'}</Tag>}
+      {answer.token_usage && answer.token_usage.total_tokens > 0 && (
+        <Tooltip title={`输入 ${answer.token_usage.prompt_tokens} / 输出 ${answer.token_usage.completion_tokens} / 模型请求 ${answer.token_usage.llm_requests} 次 / 业务工具 ${answer.token_usage.business_tool_calls} 次`}>
+          <Tag>Token: {count(answer.token_usage.total_tokens)}</Tag>
+        </Tooltip>
+      )}
       {answer.status === 'partial' && <Tag color="orange">部分完成</Tag>}
       {answer.status === 'failed' && <Tag color="red">分析未完成</Tag>}
       <span className="msg-actions">

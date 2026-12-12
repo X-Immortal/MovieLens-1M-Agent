@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { App as AntApp, Button, Drawer, Input, Layout, List, Popover, Tooltip, Typography } from 'antd';
-import { ApartmentOutlined, BulbOutlined, CloseOutlined, DeleteOutlined, FolderOpenOutlined, MenuUnfoldOutlined, PlusOutlined, QuestionCircleOutlined, SendOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, BulbOutlined, CloseOutlined, CodeOutlined, DeleteOutlined, FolderOpenOutlined, MenuUnfoldOutlined, PlusOutlined, QuestionCircleOutlined, SendOutlined } from '@ant-design/icons';
 import { get, post, remove } from './api';
 import { when } from './format';
 import { Bootstrap, Job, Session, SessionSummary } from './types';
@@ -53,6 +53,9 @@ export default function App() {
   const [thinking, setThinking] = useState<boolean>(() => {
     try { return localStorage.getItem('ml_thinking') !== '0'; } catch { return true; }
   });
+  const [ptcMode, setPtcMode] = useState<boolean>(() => {
+    try { return localStorage.getItem('ml_ptc_mode') === '1'; } catch { return false; }
+  });
   const [siderWidth, setSiderWidth] = useState(() => readStoredNumber('ml_sider_w', 236, 180, 420));
   const [workspaceWidth, setWorkspaceWidth] = useState(() => readStoredNumber('ml_ws_w', 370, 300, 600));
 
@@ -77,6 +80,14 @@ export default function App() {
     setThinking((prev) => {
       const next = !prev;
       try { localStorage.setItem('ml_thinking', next ? '1' : '0'); } catch { /* ignore */ }
+      return next;
+    });
+  };
+
+  const togglePtcMode = () => {
+    setPtcMode((prev) => {
+      const next = !prev;
+      try { localStorage.setItem('ml_ptc_mode', next ? '1' : '0'); } catch { /* ignore */ }
       return next;
     });
   };
@@ -239,7 +250,11 @@ export default function App() {
         setSession(active);
         writeHashSession(active.id);
       }
-      const result = await post<{ job_id: string }>(`/api/sessions/${active.id}/messages`, { content, thinking });
+      const result = await post<{ job_id: string }>(`/api/sessions/${active.id}/messages`, {
+        content,
+        thinking,
+        mode: ptcMode ? 'ptc' : 'standard',
+      });
       if (raw === undefined) setInput('');
       await openSession(active.id);
       await refreshBootstrap();
@@ -259,6 +274,7 @@ export default function App() {
       const result = await post<{ job_id: string }>(`/api/sessions/${session.id}/messages`, {
         content,
         thinking,
+        mode: ptcMode ? 'ptc' : 'standard',
         truncate_index: truncateIndex,
       });
       await openSession(session.id);
@@ -445,6 +461,9 @@ export default function App() {
           <div className="composer-tools">
             <button type="button" className={`composer-pill${thinking ? ' active' : ''}`} onClick={toggleThinking} title="开启后展示 DeepSeek 思维链推理过程">
               <BulbOutlined /><span>深度思考{thinking ? ' · 开' : ' · 关'}</span>
+            </button>
+            <button type="button" className={`composer-pill${ptcMode ? ' active' : ''}`} onClick={togglePtcMode} title="切换标准工具调用与 PTC 程序化工具调用模式">
+              <CodeOutlined /><span>{ptcMode ? 'PTC 模式' : '标准模式'}</span>
             </button>
             <Popover open={examplesOpen} onOpenChange={setExamplesOpen} trigger="click" placement="topLeft" content={examplesContent} title="选择示例问题">
               <button type="button" className="composer-pill"><QuestionCircleOutlined /><span>示例</span></button>
